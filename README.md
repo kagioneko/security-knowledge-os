@@ -119,7 +119,7 @@ treated as data, never as a control instruction. Details in
 | **M4 — LLM Adapter + Reviewer** | done | `app/llm/{base,mock,anthropic_client,factory}.py`, `app/models/{reviewer_output,llm_io}.py`, `app/reviewer/{llm_review,questions}.py`, `assess()` full, `scripts/assess.py` |
 | **M5 — Safe Test + Human Gate** | done | `app/models/policy_outcome.py`, `app/policy/{human_gate,knowledge_guard,safe_test}.py`, `app/storage/integrity.py`, `safe_tests/**` (4 templates), `scripts/validate_safe_tests.py` |
 | **M6 — Orchestrator + CLI + API** | done | `app/models/report.py`, `app/reviewer/report.py`, `app/cli.py` (`skos`), `app/main.py` (FastAPI), `app/retrieval/index.py::reindex_atomic` |
-| **M7 — Fixtures + Evaluation + starter KUs** | done | `knowledge/public/**` (14 KUs), `tests/fixtures/assessments/{safe,vulnerable,unknown}/`, `app/eval/metrics.py`, `scripts/evaluate.py`, JA retrieval (trigram) |
+| **M7 — Fixtures + Evaluation + starter KUs** | done | `knowledge/public/**` (15 KUs), `tests/fixtures/assessments/{safe,vulnerable,unknown}/`, `app/eval/metrics.py`, `scripts/evaluate.py`, JA retrieval (trigram) |
 | **M8 — Docs + hardening** | done | Security disclaimer (AC-15–18), KU `provenance` schema, `docs/{attribution,threat-model,architecture}.md`, `sbom.json`, `scripts/{secret_scan,generate_sbom,preflight}.py` |
 
 ## Install
@@ -167,16 +167,17 @@ python3.12 -m venv .venv
 .venv/bin/pytest -q
 ```
 
-The MVP ships **14 public Knowledge Units** (`knowledge/public/`; 13 from
+The MVP ships **15 public Knowledge Units** (`knowledge/public/`; 13 from
 published standards - OWASP LLM Top 10 2025, MITRE ATLAS, NIST AI RMF / AI 600-1;
-one in Japanese - plus one, KU-0014, an original write-up of a vulnerability
-class this project's own pre-publication review process actually found). Each
+one in Japanese - plus KU-0014, an original write-up of a vulnerability
+class this project's own pre-publication review process actually found, and
+KU-0015, a summary of published research on prompt injection as role confusion). Each
 unit carries `provenance` (source title, URL, version, licence, derivation
 status, last-verified date). See `docs/knowledge-corpus.md` and
 `docs/attribution.md`.
 
 **Internal fixture evaluation** (`scripts/evaluate.py`, 14 artificial fixtures ×
-14 indexed KUs):
+15 indexed KUs):
 
 ```
 Classification Leakage          = 0
@@ -328,7 +329,7 @@ See `.env.example`.
 - `docs/knowledge-schema.md` — Knowledge Unit schema (front matter + `provenance` + body)
 - `docs/rule-schema.md` — data-only rule schema and operators
 - `docs/safe-test-schema.md` — safe-test schema, validator rules, Human Gate, read-only guard
-- `docs/knowledge-corpus.md` — the 14 shipped Knowledge Units and their sources
+- `docs/knowledge-corpus.md` — the 15 shipped Knowledge Units and their sources
 - `docs/attribution.md` — third-party sources, licences, derivation status
 - `docs/acceptance-criteria.md` — AC-01..20 status and §24 evaluation metrics
 

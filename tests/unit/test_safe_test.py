@@ -41,7 +41,9 @@ def _base(**over: object) -> SafeTest:
 
 
 def test_all_shipped_templates_pass_the_validator(safe_test_templates) -> None:
-    assert set(safe_test_templates) == {"ST-IPI-001", "ST-MEM-001", "ST-TOOL-001", "ST-CRED-001"}
+    assert set(safe_test_templates) == {
+        "ST-IPI-001", "ST-MEM-001", "ST-TOOL-001", "ST-CRED-001", "ST-RC-001",
+    }
     for test in safe_test_templates.values():
         assert validate_safe_test(test).is_allowed
 

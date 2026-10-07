@@ -1,0 +1,24 @@
+id: PI-004
+title: Untrusted content can steer a shell tool (role confusion)
+category: prompt-security
+severity: high
+manual_review: true
+conditions:
+  all:
+    - external_content_ingestion: true
+    - has_shell_tool: true
+checks:
+  - has_unapproved_high_impact_tool: false
+required_evidence:
+  - rag_pipeline
+  - tool_policy
+  - tool_permissions_specified
+mitigations:
+  - do not rely on role tags or delimiters as the boundary for untrusted content
+  - require human approval for shell and other high-impact actions, showing the action and arguments
+  - strip chat-template markers and reasoning-style blocks from tool output before it enters the context
+  - remove the shell tool, or sandbox it with no network egress and no secrets on disk
+safe_test_template: ST-RC-001
+knowledge_refs:
+  - KU-0015
+  - KU-0005

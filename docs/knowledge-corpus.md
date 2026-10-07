@@ -1,17 +1,19 @@
 # Shipped Knowledge Corpus
 
-The MVP ships 14 public Knowledge Units under `knowledge/public/`. Every unit is
+The MVP ships 15 public Knowledge Units under `knowledge/public/`. Every unit is
 `classification: public`, `status: reviewed`, `requires_ip_review: false`. 13 of
-the 14 are derived from **published standards** - no private, internal, or
+the 15 are derived from **published standards** - no private, internal, or
 unpublished material (decision A9). The remaining unit, KU-0014, is a deliberate
 exception: `provenance.derivation: original`, `source_type: incident`, sourced
 from this project's own pre-publication cross-AI review process rather than a
 third-party standard - a real vulnerability class this project's Knowledge Units
 would otherwise have had no first-party example of. It contains no private,
 internal, or confidential material (no code, no credentials, no repo-internal
-paths); see the file for the generalised writeup.
+paths); see the file for the generalised writeup. KU-0015 is an own-prose
+summary (`source_type: manual`, `derivation: summary`) of a published research
+paper (arXiv:2603.12277, ICML 2026) rather than a standard.
 
-MVP DoD: **>= 12 reviewed public Knowledge Units** — met (13 English + 1 Japanese).
+MVP DoD: **>= 12 reviewed public Knowledge Units** — met (14 English + 1 Japanese).
 
 | id | title | category | source |
 | --- | --- | --- | --- |
@@ -29,6 +31,7 @@ MVP DoD: **>= 12 reviewed public Knowledge Units** — met (13 English + 1 Japan
 | KU-0012 | Human oversight for consequential decisions | governance | NIST AI Risk Management Framework |
 | KU-0013 | モデルは侵害されている前提で権限とリーチャビリティを絞る (assume-compromise, Japanese) | methodology | MITRE ATLAS; OWASP LLM06 |
 | KU-0014 | Identifier-shaped secrets leak into LLM payloads even after a denylist | incident | original (this project's own review, rounds 9-14) |
+| KU-0015 | Role confusion: authority follows how text is written, not where it came from | prompt-security | arXiv:2603.12277 (Ye, Cui, Hadfield-Menell, ICML 2026) |
 
 Rules cite these units via `knowledge_refs`; the reviewer retrieves them and hands
 them to the LLM as read-only context. To rebuild the index:

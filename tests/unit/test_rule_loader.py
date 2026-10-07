@@ -12,7 +12,9 @@ from app.reviewer.rule_loader import RuleCatalogue, RuleLoadError, load_rules, p
 
 def test_real_catalogue_loads(catalogue: RuleCatalogue) -> None:
     ids = sorted(rule.id for rule in catalogue.rules)
-    assert ids == ["CRED-001", "GOV-001", "MEM-001", "OUT-001", "PI-003", "TOOL-000", "TOOL-001"]
+    assert ids == [
+        "CRED-001", "GOV-001", "MEM-001", "OUT-001", "PI-003", "PI-004", "TOOL-000", "TOOL-001",
+    ]
 
 
 def test_every_rule_clause_is_data_only(catalogue: RuleCatalogue) -> None:

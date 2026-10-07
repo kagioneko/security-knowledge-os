@@ -16,7 +16,7 @@ S1 = _FX["S-001-prompt-only"]
 
 def test_validate_rules_ok(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["validate-rules", str(REPO / "rules")]) == 0
-    assert "7 rule(s), all valid" in capsys.readouterr().out
+    assert "8 rule(s), all valid" in capsys.readouterr().out
 
 
 def test_ingest_ok(capsys: pytest.CaptureFixture[str]) -> None:
@@ -44,7 +44,7 @@ def test_ingest_a_file_instead_of_a_directory_exits_nonzero(
 
 def test_validate_safe_tests_ok(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["validate-safe-tests", str(REPO / "safe_tests")]) == 0
-    assert "4 safe-test template(s), all valid" in capsys.readouterr().out
+    assert "5 safe-test template(s), all valid" in capsys.readouterr().out
 
 
 def test_validate_safe_tests_catches_a_broken_rule_reference(
