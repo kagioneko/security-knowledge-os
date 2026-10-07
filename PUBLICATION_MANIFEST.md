@@ -3,14 +3,14 @@
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `2627b44` (v0.3.0: whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `dbc2bdb` (unreleased, on top of v0.3.0 `2627b44`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
   review records below are the **pre-rewrite** ones - see `docs/history-rewrite-map.md` for old -> new.
 - Licence: **Apache-2.0** (`LICENSE`, `NOTICE`, `pyproject.toml`)
-- Tracked files: **244**
-- Tests: **978** items (977 pass, 1 skip = JA-R02)
+- Tracked files: **248**
+- Tests: **984** items (983 pass, 1 skip = JA-R02)
 - `scripts/preflight.py`: **PASS** (now also verifies the documented
   quickstart `pip install -e` command installs every declared extra,
   pins `constraints.txt`, AND passes `--build-constraint constraints.txt`
@@ -823,10 +823,10 @@ check enforces (total tracked files, total tests) are kept current above.
 | area | files | notes |
 | --- | --- | --- |
 | `app/` | 77 (.py) | engine, models, policy, retrieval, reviewer, llm, storage, eval, cli, main, packs (Update Pack manager), adapters (MCP config scan, capability labels) |
-| `tests/` | 87 | 56 test modules + fixtures |
-| `knowledge/` | 24 | 14 public KUs + `private/` skeleton (README + 2 `.gitkeep`) + category `.gitkeep`s |
-| `rules/` | 13 | 7 rule YAMLs + category `.gitkeep`s |
-| `safe_tests/` | 4 | 4 vetted templates |
+| `tests/` | 88 | 57 test modules + fixtures |
+| `knowledge/` | 25 | 15 public KUs + `private/` skeleton (README + 2 `.gitkeep`) + category `.gitkeep`s |
+| `rules/` | 14 | 8 rule YAMLs + category `.gitkeep`s |
+| `safe_tests/` | 5 | 5 vetted templates |
 | `scripts/` | 13 | validators, ingest/build_index, assess, evaluate, sbom, secret_scan, preflight, cross-review runner, issue_license |
 | `docs/` | 11 | see below |
 | `reviews/` | 2 | `.gitignore` + `README.md` only — cross-review output `.md`/`.log` files are gitignored, never tracked |
@@ -848,13 +848,15 @@ Docs: `architecture`, `threat-model`, `safety-boundaries`, `knowledge-schema`,
 Verified: no `secret/`, no `.env`, no private-KU content tracked
 (`scripts/preflight.py`).
 
-## Public Knowledge Units (14)
+## Public Knowledge Units (15)
 
 All `classification: public`, `status: reviewed`. 13 are `derivation: summary`
 (original prose, no verbatim third-party text, citing a published standard).
 KU-0014 is `derivation: original` / `source_type: incident` — a first-party
 write-up of a vulnerability class found by this project's own pre-publication
-cross-AI review (rounds 9-14), not sourced from any external standard. Full
+cross-AI review (rounds 9-14), not sourced from any external standard.
+KU-0015 is `derivation: summary` / `source_type: manual` — own-prose summary of a
+published research paper (arXiv:2603.12277), no verbatim text. Full
 list + per-unit sources in `docs/knowledge-corpus.md`; licence analysis in
 `docs/attribution.md`.
 
@@ -874,9 +876,11 @@ list + per-unit sources in `docs/knowledge-corpus.md`; licence analysis in
 | KU-0012 | governance | NIST AI RMF 1.0 |
 | KU-0013 | methodology (Japanese) | MITRE ATLAS + OWASP LLM06 |
 | KU-0014 | incident | original (this project's own cross-AI review, rounds 9-14) |
+| KU-0015 | prompt-security | arXiv:2603.12277 (ICML 2026), summarised not reproduced |
 
 Source licences: OWASP CC-BY-SA-4.0 · MITRE ATLAS Terms of Use · NIST public
-domain · KU-0014 original (no external licence applies). No content in the
+domain · KU-0014 original (no external licence applies) · KU-0015 summarises an
+arXiv paper (arXiv non-exclusive licence; no text reproduced). No content in the
 repo is under terms incompatible with Apache-2.0 redistribution.
 
 ## Rules (7)
