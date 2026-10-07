@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-09-27T12:49:47.503924+00:00",
+    "timestamp": "2026-10-07T10:50:10.765601+00:00",
     "component": {
       "type": "application",
       "name": "security-knowledge-os",
@@ -1312,8 +1312,8 @@
     {
       "type": "library",
       "name": "urllib3",
-      "version": "2.7.0",
-      "purl": "pkg:pypi/urllib3@2.7.0",
+      "version": "2.8.0",
+      "purl": "pkg:pypi/urllib3@2.8.0",
       "licenses": [
         {
           "license": {

@@ -97,5 +97,5 @@ truststore==0.10.4
 types-PyYAML==6.0.12.20260906
 typing_extensions==4.16.0
 typing-inspection==0.4.4
-urllib3==2.7.0
+urllib3==2.8.0
 uvicorn==0.52.4
