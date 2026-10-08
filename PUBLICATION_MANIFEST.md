@@ -3,14 +3,14 @@
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `416229d` (unreleased, on top of v0.3.0 `2627b44`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0, Codex-reviewed fixes; v0.3.0 added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `62fea58` (unreleased, on top of v0.3.0 `2627b44`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0, Codex-reviewed fixes; v0.3.0 added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
   review records below are the **pre-rewrite** ones - see `docs/history-rewrite-map.md` for old -> new.
 - Licence: **Apache-2.0** (`LICENSE`, `NOTICE`, `pyproject.toml`)
 - Tracked files: **248**
-- Tests: **991** items (990 pass, 1 skip = JA-R02)
+- Tests: **992** items (991 pass, 1 skip = JA-R02)
 - `scripts/preflight.py`: **PASS** (now also verifies the documented
   quickstart `pip install -e` command installs every declared extra,
   pins `constraints.txt`, AND passes `--build-constraint constraints.txt`
