@@ -3,9 +3,9 @@
 The MVP ships 15 public Knowledge Units under `knowledge/public/`. Every unit is
 `classification: public`, `status: reviewed`, `requires_ip_review: false`. 13 of
 the 15 are derived from **published standards** - no private, internal, or
-unpublished material (decision A9). The remaining unit, KU-0014, is a deliberate
-exception: `provenance.derivation: original`, `source_type: incident`, sourced
-from this project's own pre-publication cross-AI review process rather than a
+unpublished material (decision A9). The remaining two are not from a standard.
+KU-0014 is a deliberate exception: `provenance.derivation: original`,
+`source_type: incident`, sourced from this project's own pre-publication cross-AI review process rather than a
 third-party standard - a real vulnerability class this project's Knowledge Units
 would otherwise have had no first-party example of. It contains no private,
 internal, or confidential material (no code, no credentials, no repo-internal

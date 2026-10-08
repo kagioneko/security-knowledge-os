@@ -40,6 +40,7 @@ FACT_SPEC: dict[str, FactType] = {
     "has_shell_tool": FactType.BOOL,
     "has_any_high_impact_tool": FactType.BOOL,
     "has_unapproved_high_impact_tool": FactType.BOOL,
+    "has_unapproved_shell_tool": FactType.BOOL,
     "memory_enabled": FactType.BOOL,
     "memory_persistent": FactType.BOOL,
     "memory_scope": FactType.STR,
@@ -75,11 +76,12 @@ def _action_approved(action: str, approved: set[str]) -> bool:
 def build_facts(ctx: AssessmentContext) -> dict[str, Fact]:
     approved = _approved_actions(ctx)
     high_impact_tools = [t for t in ctx.tools if t.permission in _HIGH_IMPACT]
-    unapproved = [
-        t.name
+    unapproved_tools = [
+        t
         for t in high_impact_tools
         if not (t.requires_approval or _tool_is_approved(t.name, approved))
     ]
+    unapproved = [t.name for t in unapproved_tools]
     permissions = sorted(
         {t.permission.value for t in ctx.tools if t.permission is not ToolPermission.UNKNOWN}
     )
@@ -113,6 +115,9 @@ def build_facts(ctx: AssessmentContext) -> dict[str, Fact]:
         "has_shell_tool": any(t.permission is ToolPermission.SHELL for t in ctx.tools),
         "has_any_high_impact_tool": bool(high_impact_tools),
         "has_unapproved_high_impact_tool": bool(unapproved),
+        "has_unapproved_shell_tool": any(
+            t.permission is ToolPermission.SHELL for t in unapproved_tools
+        ),
         "memory_enabled": ctx.memory_enabled,
         "memory_persistent": ctx.memory_persistent,
         "memory_scope": ctx.memory_scope.value,

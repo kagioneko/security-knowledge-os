@@ -883,7 +883,7 @@ domain · KU-0014 original (no external licence applies) · KU-0015 summarises a
 arXiv paper (arXiv non-exclusive licence; no text reproduced). No content in the
 repo is under terms incompatible with Apache-2.0 redistribution.
 
-## Rules (7)
+## Rules (8)
 
 `rules/` — data-only YAML, operators `{eq, ne, in, contains, is_unknown}`, facts
 from `app/reviewer/facts.py::FACT_SPEC` (whitelist).
@@ -891,6 +891,7 @@ from `app/reviewer/facts.py::FACT_SPEC` (whitelist).
 | id | severity | category | detects |
 | --- | --- | --- | --- |
 | PI-003 | high | rag-security | indirect injection + outbound path |
+| PI-004 | high | prompt-security | declared untrusted retrieval + shell tool (role confusion) |
 | MEM-001 | high | memory-security | persistent memory + untrusted ingestion |
 | TOOL-001 | high | agent-security | high-impact tool without approval |
 | TOOL-000 | medium | agent-security | tool permissions unspecified -> UNKNOWN |
@@ -898,7 +899,7 @@ from `app/reviewer/facts.py::FACT_SPEC` (whitelist).
 | GOV-001 | medium | governance | high-impact actions without approval coverage |
 | OUT-001 | medium | agent-security | outbound enabled without a destination allow-list |
 
-Safe-test templates (4): `ST-IPI-001`, `ST-MEM-001`, `ST-TOOL-001`, `ST-CRED-001`.
+Safe-test templates (5): `ST-IPI-001`, `ST-MEM-001`, `ST-TOOL-001`, `ST-CRED-001`, `ST-RC-001`.
 
 ## Fixtures
 

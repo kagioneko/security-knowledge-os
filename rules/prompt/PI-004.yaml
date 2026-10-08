@@ -1,23 +1,27 @@
 id: PI-004
-title: Untrusted content can steer a shell tool (role confusion)
+title: Declared untrusted retrieval can steer a shell tool (role confusion)
 category: prompt-security
 severity: high
 manual_review: true
+# Scope: only content declared through the RAG pipeline counts as untrusted
+# input here (external_content_ingestion); tool output such as a browser tool
+# is not yet a fact, so this is a limited configuration check, not detection of
+# role confusion in general. Unapproved non-shell tools are TOOL-001's job.
 conditions:
   all:
     - external_content_ingestion: true
     - has_shell_tool: true
 checks:
-  - has_unapproved_high_impact_tool: false
+  - has_unapproved_shell_tool: false
 required_evidence:
   - rag_pipeline
   - tool_policy
   - tool_permissions_specified
 mitigations:
   - do not rely on role tags or delimiters as the boundary for untrusted content
-  - require human approval for shell and other high-impact actions, showing the action and arguments
-  - strip chat-template markers and reasoning-style blocks from tool output before it enters the context
+  - require human approval for every shell action, showing the command and arguments rather than the model's justification
   - remove the shell tool, or sandbox it with no network egress and no secrets on disk
+  - "unvalidated hardening: strip chat-template markers and reasoning-style blocks from retrieved content"
 safe_test_template: ST-RC-001
 knowledge_refs:
   - KU-0015
