@@ -1,9 +1,9 @@
-# Publication Manifest — Security Knowledge OS v0.3.0
+# Publication Manifest — Security Knowledge OS v0.4.0
 
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `62fea58` (unreleased, on top of v0.3.0 `2627b44`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0, Codex-reviewed fixes; v0.3.0 added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `VERSIONCOMMIT` (v0.4.0: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
@@ -812,6 +812,17 @@ review; regenerate with `git ls-files` after any change.
   **PASS-with-nits**; the test nit was added in `2627b44`. The medium-rule
   suppression Codex flagged as G10 is documented in the pack README (engine
   policy), not changed.
+
+  **v0.4.0 role-confusion review** (2026-10-07 -- 2026-10-08, scoped to
+  `3fdd7f8..62fea58`: KU-0015, rule PI-004 and fact `has_unapproved_shell_tool`,
+  safe test ST-RC-001, urllib3 2.7.0 -> 2.8.0 for PYSEC-2026-4175/4176/4177).
+  Codex round 1 (`43ca56f`) **CHANGES-REQUIRED**: 1 must-fix (KU-0015 claimed a
+  model-side fix was required although the source paper evaluates no defence)
+  and 5 nice-to-have (PI-004 checked all high-impact tools, RAG-only scope not
+  stated, loose test assertions, ST-RC-001 conflated a gate block with no role
+  confusion, stale counts); all fixed in `416229d`. Codex round 2 (`bd61f34`)
+  **PASS-with-nits**, all round-1 findings confirmed resolved; the one test nit
+  (unknown check with manual_review stays UNKNOWN) added in `62fea58`.
 
 ## Tracked files by area
 
