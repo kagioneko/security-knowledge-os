@@ -17,6 +17,7 @@ from app.models.context import AssessmentContext, ToolPermission, ToolSpec
 from app.models.risk import Finding, FindingStatus
 from app.reviewer.assess import assess_deterministic
 from app.reviewer.facts import build_facts
+from app.reviewer.rule_engine import evaluate_rule
 from app.reviewer.rule_loader import RuleCatalogue
 
 _SETTINGS = Settings(mode=Mode.PRIVATE)
@@ -103,6 +104,21 @@ def test_undeterminable_inputs_are_unknown_never_pass(
     over: dict[str, Any], catalogue: RuleCatalogue
 ) -> None:
     assert _findings(_input(**over), catalogue)["PI-004"].status is FindingStatus.UNKNOWN
+
+
+def test_unknown_check_with_manual_review_stays_unknown(catalogue: RuleCatalogue) -> None:
+    # build_facts always yields a bool for this fact, so drive the engine
+    # directly: conditions met, evidence complete, only the check undecided.
+    rule = next(r for r in catalogue.rules if r.id == "PI-004")
+    facts = {
+        "external_content_ingestion": True,
+        "has_shell_tool": True,
+        "has_unapproved_shell_tool": None,
+    }
+    finding = evaluate_rule(
+        rule, facts, available_evidence=set(rule.required_evidence)
+    ).finding
+    assert finding is not None and finding.status is FindingStatus.UNKNOWN
 
 
 def test_unapproved_shell_fact_is_shell_specific() -> None:
