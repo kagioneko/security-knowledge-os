@@ -133,7 +133,7 @@ secret/          OUTSIDE the repository. Never indexed, never sent to an LLM.
 - Retrieval filters by `is_retrievable(classification, mode, allow_confidential)`
   in SQL **and** re-checks each returned chunk (defence in depth); a leak raises
   `PolicyBlocked`.
-- All 15 shipped Knowledge Units are `classification: public`.
+- All 16 shipped Knowledge Units are `classification: public`.
 - `PolicyOutcome` enum: `ALLOWED` / `HUMAN_APPROVAL_REQUIRED` / `POLICY_BLOCKED` /
   `READ_ONLY_VIOLATION` (typed, never a bare string).
 
@@ -149,7 +149,7 @@ secret/          OUTSIDE the repository. Never indexed, never sent to an LLM.
 | JA-R02 (cross-language retrieval) | out of MVP scope; test skipped |
 | Update Pack / Pack Manager | not in this codebase (M9-M10, separate track); the ZIP-import attack surface it introduces is future work |
 | snapshot consistency vs. a COORDINATING writer | whole-tree re-verification catches ordinary concurrent updates; a writer that swaps directory generations during the verification pass itself is accepted (trust boundary: the tree root must not be writable by untrusted parties; a writer with write access can replace a rule directly). See `docs/threat-model.md` (Codex#1, round 23) |
-| trigram tokenizer | substring matching; can over-retrieve on a large corpus (fine for 15 KUs) |
+| trigram tokenizer | substring matching; can over-retrieve on a large corpus (fine for 16 KUs) |
 
 ## 10. How to run
 

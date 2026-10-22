@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-10-07T10:50:10.765601+00:00",
+    "timestamp": "2026-10-22T16:07:09.732238+00:00",
     "component": {
       "type": "application",
       "name": "security-knowledge-os",
@@ -172,8 +172,8 @@
     {
       "type": "library",
       "name": "certifi",
-      "version": "2026.7.22",
-      "purl": "pkg:pypi/certifi@2026.7.22",
+      "version": "2026.10.19",
+      "purl": "pkg:pypi/certifi@2026.10.19",
       "licenses": [
         {
           "license": {

@@ -72,7 +72,8 @@ _PY_SPEC = (
 )
 _EXACT_PY = r"^==\d+(\.\d+)*$"
 _ASSIGNMENT = r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>.*)$"
-_URL_USERINFO = r"[A-Za-z][A-Za-z0-9+.-]*://[^/@\s]+:[^/@\s]*@"
+# A URL with userinfo (``scheme://user:pass@``) is detected linearly by
+# ``_has_url_userinfo`` instead of a regex; see its docstring for why.
 _DIGEST_IMAGE = r"^[^@\s]+@sha256:[0-9a-f]{64}$"
 
 
@@ -148,6 +149,55 @@ def _scalar(s: str, what: str) -> str:
     return s
 
 
+def _has_url_userinfo(s: str) -> bool:
+    """Linear-time test for the ``scheme://user:pass@`` shape that
+    ``_URL_USERINFO`` matched. The unanchored regex retried the scheme part at
+    every offset, so one long alphabetic ``args``/``env`` value drove
+    ``skos scan mcp`` into O(n^2) (Codex 2026-10-22, MEDIUM). This finds the
+    same shape in a single left-to-right pass.
+
+    Semantics of the old pattern ``[A-Za-z][A-Za-z0-9+.-]*://[^/@\\s]+:[^/@\\s]*@``:
+    a scheme (letter, then scheme chars) immediately before ``://``, then an
+    authority of non-``/@``/non-space characters that contains a ``:`` (with at
+    least one character before it) and ends at ``@``."""
+    start = 0
+    n = len(s)
+    while True:
+        sep = s.find("://", start)
+        if sep < 0:
+            return False
+        # A scheme is the maximal run of ASCII [A-Za-z0-9+.-] ending at "://".
+        # It is valid iff it contains at least one ASCII letter (re.search may
+        # begin the match at that letter, e.g. the "ftp" in "1ftp://"). Match
+        # the regex's ASCII character class exactly, not Unicode isalnum().
+        has_letter = False
+        i = sep
+        while i > 0:
+            c = s[i - 1]
+            if c in "+.-" or (c.isascii() and c.isalnum()):
+                has_letter = has_letter or (c.isascii() and c.isalpha())
+                i -= 1
+            else:
+                break
+        if has_letter:
+            # Authority: [^/@\s]+ ':' [^/@\s]* '@'
+            j = sep + 3
+            k = j
+            colon_at = -1
+            while k < n:
+                c = s[k]
+                if c == "@":
+                    if colon_at > j:  # >=1 char before the first ':'
+                        return True
+                    break
+                if c == "/" or c.isspace():
+                    break
+                if c == ":" and colon_at < 0:
+                    colon_at = k
+                k += 1
+        start = sep + 3
+
+
 @dataclass
 class ServerScan:
     name: str  # file-safe, unique stem for this scan's outputs
@@ -219,7 +269,7 @@ def _args_carry_secret(args: list[str]) -> tuple[bool, bool]:
     not a literal (Codex re-review F28)."""
     literal = mentioned = False
     for i, arg in enumerate(args):
-        if re.search(_TOKEN_PREFIX, arg) or re.search(_URL_USERINFO, arg):
+        if re.search(_TOKEN_PREFIX, arg) or _has_url_userinfo(arg):
             literal = mentioned = True
             continue
         flag = re.fullmatch(_SECRET_FLAG, arg)
@@ -541,7 +591,7 @@ def scan_server(label: str, cfg: object, taken: set[str], *, server: str | None 
             token_seen = True
             if _is_literal_secret(ename, evalue):
                 secret_seen = True
-        if isinstance(evalue, str) and re.search(_URL_USERINFO, evalue):
+        if isinstance(evalue, str) and _has_url_userinfo(evalue):
             secret_seen = token_seen = True  # e.g. a database URL with user:password
     # Presence can be proven, absence cannot (Codex re-review F19): never
     # claim "no secret" or "no token".

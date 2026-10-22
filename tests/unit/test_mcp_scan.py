@@ -384,3 +384,56 @@ def test_scan_does_not_write_through_a_symlinked_output_file(tmp_path: Path) -> 
     assert victim.read_bytes() == b"precious"
     assert not (out / "fs.yaml").is_symlink()
     assert (out / "fs.yaml").read_text().startswith("#")
+
+
+def test_has_url_userinfo_matches_the_old_regex_semantics() -> None:
+    # The linear detector must accept/reject exactly what the former unanchored
+    # pattern did (Codex 2026-10-22, MEDIUM: the regex was O(n^2)).
+    import re
+
+    from app.adapters.mcp_config import _has_url_userinfo
+
+    old = r"[A-Za-z][A-Za-z0-9+.-]*://[^/@\s]+:[^/@\s]*@"
+    cases = [
+        "http://user:pass@host/x",             # the canonical hit (non-db scheme
+                                               # so no secret-shape literal in source)
+        "redis://u:@h@x",                      # empty password, extra '@'
+        "x+y.z://a:b:c@host",                  # scheme chars, 2nd colon in pw
+        "see scheme://user:pw@host inside",    # embedded in surrounding text
+        "://user:pass@host",                   # no scheme letter -> no match
+        "1ftp://user:pass@host",               # scheme must start with a letter
+        "http://host/user:pass@notauth",       # ':' and '@' are after a '/'
+        "http://userpass@host",                # '@' but no ':' in userinfo
+        "http://:pass@host",                   # ':' is the first userinfo char
+        "mailto:user:pass@host",               # no '://'
+        "a" * 5000,                            # long, no URL at all
+        "a" * 5000 + "://u:p@h",               # long, hit at the very end
+        "",
+    ]
+    for s in cases:
+        assert _has_url_userinfo(s) is (re.search(old, s) is not None), s
+
+
+def test_long_untrusted_value_does_not_blow_up_scan(tmp_path: Path) -> None:
+    # Regression guard for the quadratic regex: a single long alphabetic value
+    # in either `args` or `env` used to make `skos scan mcp` run in O(n^2)
+    # (~1.4s at 32 KB; ~minutes at this size). Bounded-wait per
+    # feedback_bounded_tests_for_blocking_code: signal.alarm is useless on a
+    # worker thread, so time it with a future + timeout.
+    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import TimeoutError as FTimeout
+
+    blob = "a" * 200_000
+    cfg = {"mcpServers": {
+        "viaargs": {"command": "node", "args": ["s.js", blob]},
+        "viaenv": {"command": "node", "args": ["s.js"], "env": {"X": blob}},
+    }}
+    with ThreadPoolExecutor(max_workers=1) as ex:
+        fut = ex.submit(_scan, tmp_path, cfg)
+        try:
+            facts = fut.result(timeout=10)
+        except FTimeout:
+            pytest.fail("scan did not finish in 10s: the O(n^2) regex is back")
+    # a plain blob carries no userinfo, so nothing is mistaken for a secret
+    assert facts["viaargs"]["secrets_in_config"] is None
+    assert facts["viaenv"]["secrets_in_config"] is None
