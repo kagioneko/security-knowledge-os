@@ -3,14 +3,14 @@
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `4ac7982` (v0.4.0: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `63e43f6` (2026-10-23: KU-0016 governance KU `03b57e7` + Codex pre-publication audit fixes `23e6a06` + this round's linear-time URL-userinfo fix, certifi `2026.10.19` for PYSEC-2026-4320, and publication-count refresh; v0.4.0 was `4ac7982`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
   review records below are the **pre-rewrite** ones - see `docs/history-rewrite-map.md` for old -> new.
 - Licence: **Apache-2.0** (`LICENSE`, `NOTICE`, `pyproject.toml`)
-- Tracked files: **248**
-- Tests: **992** items (991 pass, 1 skip = JA-R02)
+- Tracked files: **249**
+- Tests: **1002** items (1001 pass, 1 skip = JA-R02)
 - `scripts/preflight.py`: **PASS** (now also verifies the documented
   quickstart `pip install -e` command installs every declared extra,
   pins `constraints.txt`, AND passes `--build-constraint constraints.txt`
