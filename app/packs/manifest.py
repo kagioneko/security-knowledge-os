@@ -34,7 +34,12 @@ UNHASHED_FILES = frozenset({MANIFEST_FILE, SIGNATURE_FILE, CHECKSUMS_FILE})
 _ALLOWED_TOP_FILES = frozenset({"changelog.md", "LICENSE.txt", "README.md"}) | UNHASHED_FILES
 _RULE_FILE = r"^rules/[A-Za-z0-9_-]{1,64}\.yaml$"
 
-_PackId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9]{1,15}$")]
+# Single source of truth for a pack id's shape: the manifest model constrains
+# `pack_id` with it, and publisher-side tooling (app/packs/build.py) validates
+# raw CLI-supplied ids against it BEFORE building any output path, so a value
+# like `../outside` can never reach a filename (Codex 2026-10-22, finding 1).
+PACK_ID_PATTERN = r"^[a-z][a-z0-9]{1,15}$"
+_PackId = Annotated[str, StringConstraints(pattern=PACK_ID_PATTERN)]
 _Ident = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 def _printable(value: str) -> str:
     """Display text from an untrusted pack: no control, line-break or

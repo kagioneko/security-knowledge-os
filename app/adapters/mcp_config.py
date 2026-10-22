@@ -30,6 +30,11 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 MAX_CONFIG_BYTES = 20_000_000
+# A 20 MB config can declare a very large number of servers. Even with the
+# per-base suffix counter below, bound the count so a single config cannot turn
+# into an unbounded amount of per-server scanning/allocation work (Codex
+# 2026-10-22, finding 3).
+MAX_SERVERS = 10_000
 
 FACT_KEYS = (
     "transport",
@@ -130,6 +135,19 @@ class ConfigError(ValueError):
     contain configuration values."""
 
 
+def _scalar(s: str, what: str) -> str:
+    """Reject a string JSON accepted but UTF-8 cannot encode - a lone
+    surrogate such as ``"\\ud800"``. Such a key later reached
+    ``project_id()``'s ``encode("utf-8")`` (and YAML dumping) and escaped as an
+    uncaught ``UnicodeEncodeError``; the CLI only caught ``UnicodeDecodeError``
+    (Codex 2026-10-22, finding 5). The message never echoes the value."""
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ConfigError(f"{what} contains invalid Unicode characters") from None
+    return s
+
+
 @dataclass
 class ServerScan:
     name: str  # file-safe, unique stem for this scan's outputs
@@ -144,11 +162,20 @@ class ServerScan:
         return [k for k in FACT_KEYS if self.facts.get(k) is None]
 
 
-def _safe_name(raw: str, taken: set[str]) -> str:
+def _safe_name(raw: str, taken: set[str], counters: dict[str, int]) -> str:
     base = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:48].strip("-.") or "server"
-    name, n = base, 2
+    if base not in taken:
+        taken.add(base)
+        return base
+    # Resume suffix allocation from where this base left off instead of
+    # rescanning from 2 every time: N servers that all truncate to the same
+    # base used to cost O(N^2) (Codex 2026-10-22, finding 3).
+    n = counters.get(base, 2)
+    name = f"{base}-{n}"
     while name in taken:
-        name, n = f"{base}-{n}", n + 1
+        n += 1
+        name = f"{base}-{n}"
+    counters[base] = n + 1
     taken.add(name)
     return name
 
@@ -426,8 +453,8 @@ def _launch_uncertain(command: str, env: dict[str, Any]) -> str | None:
 
 
 def scan_server(label: str, cfg: object, taken: set[str], *, server: str | None = None,
-                scope: str = "global") -> ServerScan:
-    name = _safe_name(label, taken)
+                scope: str = "global", counters: dict[str, int] | None = None) -> ServerScan:
+    name = _safe_name(label, taken, counters if counters is not None else {})
     if not isinstance(cfg, dict):
         raise ConfigError(f"server {name!r}: entry must be an object")
     facts: dict[str, Any] = {k: None for k in FACT_KEYS}
@@ -557,14 +584,16 @@ def load_config(path: Path) -> list[tuple[str, str, object]]:
     servers: list[tuple[str, str, object]] = []
     top = data.get("mcpServers")
     if isinstance(top, dict):
-        servers += [("global", str(k), v) for k, v in top.items()]
+        servers += [("global", _scalar(str(k), "server name"), v) for k, v in top.items()]
     projects = data.get("projects")
     if isinstance(projects, dict):
         for project, pdata in projects.items():
             inner = pdata.get("mcpServers") if isinstance(pdata, dict) else None
             if isinstance(inner, dict):
-                pid = project_id(str(project))
-                servers += [(pid, str(k), v) for k, v in inner.items()]
+                pid = project_id(_scalar(str(project), "project name"))
+                servers += [(pid, _scalar(str(k), "server name"), v) for k, v in inner.items()]
+    if len(servers) > MAX_SERVERS:
+        raise ConfigError(f"too many MCP servers in config (limit {MAX_SERVERS})")
     if not servers:
         raise ConfigError("no MCP servers found (expected 'mcpServers')")
     identities = [(scope, name) for scope, name, _ in servers]
@@ -580,10 +609,11 @@ RESERVED_NAMES = frozenset({"_agent"})
 
 def scan_config(path: Path) -> list[ServerScan]:
     taken: set[str] = set(RESERVED_NAMES)
+    counters: dict[str, int] = {}
     return [
         scan_server(
             name if scope == "global" else f"{scope}.{name}", cfg, taken,
-            server=name, scope=scope,
+            server=name, scope=scope, counters=counters,
         )
         for scope, name, cfg in load_config(path)
     ]

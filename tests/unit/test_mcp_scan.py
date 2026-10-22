@@ -326,3 +326,61 @@ def test_f28_literal_flag_values_still_count(tmp_path: Path) -> None:
     facts = _scan(tmp_path, {"mcpServers": {"s": {
         "command": "node", "args": ["server.js", "--token", "plain-literal-value"]}}})
     assert facts["s"]["secrets_in_config"] is True
+
+
+# -------- config-boundary robustness (Codex 2026-10-22, findings 3 & 5) ----
+
+
+def test_surrogate_server_name_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / ".mcp.json"
+    path.write_text(json.dumps({"mcpServers": {"\ud800": {"command": "npx"}}}))
+    with pytest.raises(ConfigError, match="invalid Unicode"):
+        scan_config(path)
+
+
+def test_surrogate_project_name_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / ".claude.json"
+    path.write_text(
+        json.dumps({"projects": {"\ud800": {"mcpServers": {"s": {"command": "npx"}}}}})
+    )
+    with pytest.raises(ConfigError, match="invalid Unicode"):
+        scan_config(path)
+
+
+def test_colliding_server_names_stay_unique_and_cheap(tmp_path: Path) -> None:
+    # Every name truncates to the same 48-char base. Before the per-base suffix
+    # counter this was O(n^2); assert all names are still distinct and none is
+    # dropped (the regression guard; it also completes near-instantly now).
+    base = "a" * 48
+    cfg = {"mcpServers": {f"{base}{i}": {"command": "npx"} for i in range(2000)}}
+    facts = _scan(tmp_path, cfg)
+    assert len(facts) == 2000
+
+
+def test_server_count_is_capped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.adapters.mcp_config as mc
+
+    monkeypatch.setattr(mc, "MAX_SERVERS", 3)
+    path = tmp_path / ".mcp.json"
+    path.write_text(json.dumps({"mcpServers": {f"s{i}": {"command": "npx"} for i in range(5)}}))
+    with pytest.raises(ConfigError, match="too many"):
+        scan_config(path)
+
+
+def test_scan_does_not_write_through_a_symlinked_output_file(tmp_path: Path) -> None:
+    # finding 2: the per-file write must not follow a symlink preplanted at the
+    # output name (and goes through a verified directory descriptor).
+    from app.cli import main
+
+    cfg = tmp_path / ".mcp.json"
+    cfg.write_text(json.dumps({"mcpServers": {"fs": {"command": "npx"}}}))
+    out = tmp_path / "out"
+    out.mkdir(mode=0o700)
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"precious")
+    (out / "fs.yaml").symlink_to(victim)
+
+    assert main(["scan", "mcp", str(cfg), "--out", str(out)]) == 0
+    assert victim.read_bytes() == b"precious"
+    assert not (out / "fs.yaml").is_symlink()
+    assert (out / "fs.yaml").read_text().startswith("#")

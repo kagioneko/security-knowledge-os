@@ -21,6 +21,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import tempfile
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -31,6 +33,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from app.packs.manifest import (
     CHECKSUMS_FILE,
     MANIFEST_FILE,
+    PACK_ID_PATTERN,
     SIGNATURE_FILE,
     UNHASHED_FILES,
     allowed_pack_path,
@@ -44,6 +47,36 @@ _FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 
 class BuildError(ValueError):
     pass
+
+
+def _check_pack_id(pack: str) -> str:
+    """Reject a pack id that is not a bare slug before it is ever placed in a
+    path. `build_pack()` gets its id from an already-validated manifest, but
+    `issue_license()` takes a raw CLI `--pack`; without this, `--pack ../x`
+    escaped the output directory (Codex 2026-10-22, finding 1)."""
+    if not re.fullmatch(PACK_ID_PATTERN, pack):
+        raise BuildError(f"invalid pack id {pack!r}: must match {PACK_ID_PATTERN}")
+    return pack
+
+
+def _atomic_write_new(path: Path, data: bytes) -> None:
+    """Write `data` to `path` by creating a fresh temp file in the same
+    directory and `os.replace`-ing it into place. `Path.write_bytes()` opens
+    and truncates through a pre-existing symlink, so another account that owns
+    a shared, non-sticky output directory could preplant the target name as a
+    symlink to a service-owned file and have the build clobber it. `os.replace`
+    swaps the directory entry itself and never follows a symlink sitting at
+    `path` (Codex 2026-10-22, finding 1; same idiom as cli._write_private)."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def private_key_from_b64(text: str) -> Ed25519PrivateKey:
@@ -125,8 +158,8 @@ def build_pack(
             info.external_attr = 0o100644 << 16
             zf.writestr(info, entries[rel])
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{parsed.pack_id}-{parsed.version}.zip"
-    out.write_bytes(buf.getvalue())
+    out = out_dir / f"{_check_pack_id(parsed.pack_id)}-{parsed.version}.zip"
+    _atomic_write_new(out, buf.getvalue())
     return out
 
 
@@ -141,6 +174,7 @@ def issue_license(
     key: Ed25519PrivateKey,
     key_id: str,
 ) -> Path:
+    _check_pack_id(pack)
     body = (
         json.dumps(
             {
@@ -156,8 +190,9 @@ def issue_license(
     ).encode("utf-8")
     out_dir.mkdir(parents=True, exist_ok=True)
     lic = out_dir / f"{pack}.lic"
-    lic.write_bytes(body)
-    (out_dir / f"{pack}.lic.sig").write_bytes(
-        signature_file_bytes(key_id, key.sign(LICENSE_DOMAIN + body))
+    _atomic_write_new(lic, body)
+    _atomic_write_new(
+        out_dir / f"{pack}.lic.sig",
+        signature_file_bytes(key_id, key.sign(LICENSE_DOMAIN + body)),
     )
     return lic

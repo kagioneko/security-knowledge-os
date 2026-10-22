@@ -26,8 +26,15 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify the tag matches the packaged version
+        # `-c` pins the `build` frontend; PIP_CONSTRAINT additionally reaches
+        # pip's ISOLATED build environment, where the hatchling backend
+        # installs - without it a newer compatible hatchling (or packaging /
+        # pathspec / pluggy / trove-classifiers) could alter the published
+        # artifacts with no source change (Codex 2026-10-22, finding 4).
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/constraints.txt
         run: |
-          pip install build
+          pip install build -c constraints.txt
           python -m build
           tag="${GITHUB_REF_NAME#v}"
           pkg=$(ls dist/*.whl | sed -E 's/.*-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/')

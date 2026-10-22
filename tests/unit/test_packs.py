@@ -1073,3 +1073,61 @@ def test_f30_rollback_repairs_a_corrupt_active_version_with_approval(
              approve_sensitive=True)
     merged, _ = load_with_packs(catalogue, trusted=trusted, today=TODAY)
     assert merged.packs_applied[0].version == "2026.10.0"
+
+
+# ------------------------------------------- publisher path safety ----
+# (Codex 2026-10-22, finding 1)
+
+
+def test_issue_license_rejects_traversal_in_pack_id(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    with pytest.raises(BuildError, match="invalid pack id"):
+        issue_license(
+            tmp_path / "out",
+            pack="../escape",
+            license_id="L-0001",
+            licensee="Example Corp",
+            issued=TODAY,
+            expires=date(2027, 1, 1),
+            key=key,
+            key_id=KEY_ID,
+        )
+    # nothing was written outside (or inside) the requested output directory
+    assert not (tmp_path / "escape.lic").exists()
+    assert not (tmp_path / "out").exists()
+
+
+def test_build_pack_does_not_write_through_a_symlink(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    # Learn the output filename, then preplant it as a symlink to a victim an
+    # attacker owns elsewhere; a second build must replace the entry, never
+    # truncate the victim through it.
+    out = _zip(tmp_path, key=key)
+    name = out.name
+    out.unlink()
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"precious")
+    (tmp_path / "dist" / name).symlink_to(victim)
+
+    rebuilt = _zip(tmp_path, key=key)
+    assert victim.read_bytes() == b"precious"      # target untouched
+    assert not rebuilt.is_symlink()                # the dir entry was replaced
+    assert rebuilt.read_bytes().startswith(b"PK")  # and is a real zip
+
+
+def test_issue_license_does_not_write_through_a_symlink(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"precious")
+    (out_dir / "demo.lic").symlink_to(victim)
+    issue_license(
+        out_dir, pack="demo", license_id="L-0001", licensee="C",
+        issued=TODAY, expires=date(2027, 1, 1), key=key, key_id=KEY_ID,
+    )
+    assert victim.read_bytes() == b"precious"
+    assert not (out_dir / "demo.lic").is_symlink()

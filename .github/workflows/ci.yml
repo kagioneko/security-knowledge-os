@@ -21,6 +21,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install (pinned)
+        # PIP_CONSTRAINT also pins the isolated build-backend install (hatchling
+        # et al.) that the editable install triggers, so CI exercises exactly
+        # the pinned build toolchain the release uses (Codex 2026-10-22, finding 4).
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/constraints.txt
         run: pip install -e ".[api,llm,dev]" -c constraints.txt
       # Mirrors the project's own gate (scripts/preflight.py runs `ruff check`,
       # not `ruff format --check`), so CI enforces exactly what the repo commits

@@ -22,8 +22,10 @@ Exit codes: 0 ok, 1 findings failure with --strict, 2 usage/input error,
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import secrets
 import sys
 import tempfile
 from pathlib import Path
@@ -56,7 +58,13 @@ from app.retrieval.index import reindex_atomic
 from app.reviewer.report import build_report, render_text
 from app.reviewer.rule_loader import RuleLoadError, load_rules
 from app.safe_errors import format_validation_error
-from app.storage.db import INDEX_OPEN_ERRORS, connect, describe_db_error
+from app.storage.db import (
+    INDEX_OPEN_ERRORS,
+    UntrustedStateDirectoryError,
+    connect,
+    describe_db_error,
+    ensure_dir_no_follow,
+)
 
 # Codex#8 (round 11, 2026-09-13): a hand-authored assessment YAML file is at
 # most a few KB in real use (AssessmentInput's own post-parse total-size
@@ -350,6 +358,36 @@ def _write_private(path: Path, text: str) -> None:
         raise
 
 
+def _write_private_at(dir_fd: int, name: str, text: str) -> None:
+    """Like `_write_private`, but every step is relative to an already-opened,
+    symlink-verified directory descriptor. Protecting only the final filename
+    against symlinks does not protect its parent: another account owning a
+    shared, non-sticky directory could point the output root (or an ancestor)
+    at a service-owned tree and have the scan corrupt it. Writing through
+    `dir_fd` means the parent cannot be swapped for a symlink between the
+    directory check and the write (Codex 2026-10-22, finding 2)."""
+    data = text.encode("utf-8")
+    while True:
+        tmp = f".{name}.{secrets.token_hex(8)}.tmp"
+        try:
+            fd = os.open(
+                tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd
+            )
+            break
+        except FileExistsError:
+            continue
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp, dir_fd=dir_fd)
+        raise
+
+
 def _same_file(a: Path, b: Path) -> bool:
     try:
         return os.path.samefile(a, b)
@@ -385,7 +423,11 @@ def _usable_packs(s: Settings) -> set[str]:
 
 def _cmd_scan_mcp(args: argparse.Namespace, s: Settings) -> int:
     scans = scan_config(args.config)
-    args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        ensure_dir_no_follow(args.out, 0o700)
+    except UntrustedStateDirectoryError as exc:
+        print(f"refusing to use --out: {exc}", file=sys.stderr)
+        return 2
     outputs = [
         *(args.out / f"{scan.name}.yaml" for scan in scans),
         args.out / f"{AGENT_FILE_STEM}.yaml",
@@ -405,26 +447,38 @@ def _cmd_scan_mcp(args: argparse.Namespace, s: Settings) -> int:
         return 2
     assess_servers = "mcp" in packs
     worst = 0
-    for scan in scans:
-        text = assessment_yaml(scan, args.config.name)
-        path = args.out / f"{scan.name}.yaml"
-        _write_private(path, text)
-        line = f"  {scan.name:28} {path}  ({len(scan.unknown())} unknown)"
-        if assess_servers:
-            summary, failed = _assess_generated(text, s, None if args.full else "mcp")
-            line += summary
-            worst = max(worst, failed)
-        elif args.assess:
-            line += "  -> not assessed (the mcp pack is not installed)"
-        print(line)
+    # Every write goes through this descriptor (see _write_private_at); the
+    # display paths below are only for the printed listing.
+    try:
+        out_fd = os.open(args.out, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        print(f"refusing to use --out as a directory: {exc}", file=sys.stderr)
+        return 2
+    try:
+        for scan in scans:
+            text = assessment_yaml(scan, args.config.name)
+            path = args.out / f"{scan.name}.yaml"
+            _write_private_at(out_fd, f"{scan.name}.yaml", text)
+            line = f"  {scan.name:28} {path}  ({len(scan.unknown())} unknown)"
+            if assess_servers:
+                summary, failed = _assess_generated(text, s, None if args.full else "mcp")
+                line += summary
+                worst = max(worst, failed)
+            elif args.assess:
+                line += "  -> not assessed (the mcp pack is not installed)"
+            print(line)
 
-    # The whole agent: capability labels of every server (+ the client's own
-    # tools), for the capgraph pack and for runtime enforcement.
-    agent = agent_labels(scans, args.client)
-    _write_private(args.out / "capability-labels.json", labels_json(agent, args.config.name))
-    text = agent_yaml(agent, args.config.name)
-    path = args.out / f"{AGENT_FILE_STEM}.yaml"
-    _write_private(path, text)
+        # The whole agent: capability labels of every server (+ the client's
+        # own tools), for the capgraph pack and for runtime enforcement.
+        agent = agent_labels(scans, args.client)
+        _write_private_at(
+            out_fd, "capability-labels.json", labels_json(agent, args.config.name)
+        )
+        text = agent_yaml(agent, args.config.name)
+        path = args.out / f"{AGENT_FILE_STEM}.yaml"
+        _write_private_at(out_fd, f"{AGENT_FILE_STEM}.yaml", text)
+    finally:
+        os.close(out_fd)
     unknown = sum(1 for v in agent.facts().values() if v is None)
     line = f"  {'(agent)':28} {path}  ({unknown} unknown)"
     if args.assess:
