@@ -262,7 +262,85 @@ run_codex() {
   echo "   done: $f ($verdict)"
 }
 
-run_antigravity() {
+# Build a read-only snapshot of $FULL_COMMIT in directory $1 from the raw
+# tree/blob objects. Not `git archive`: export-ignore / export-subst in
+# .gitattributes (which the reviewed commit itself controls) could hide or
+# rewrite files. Regular files are written byte-for-byte; symlinks become
+# small text notes (never real links); submodules are listed as notes (their
+# content is not part of this commit). Every output name must be new (a note
+# such as a.SYMLINK.txt colliding with a real file of that name fails the
+# review instead of silently overwriting), and the number of files actually
+# written is checked against the tree afterwards.
+_build_snapshot() {
+  # Every listing is written to a temp file and its exit status checked before
+  # use, so a failing git ls-tree / find can never look like an empty, passing
+  # result (no reliance on pipefail).
+  local dir="$1" n=0 meta path mode sha dest target list="" files="" others="" rc=0
+  # Precondition (checked, not assumed): $dir is a fresh, empty, real directory
+  # owned by us with mode 700 (as created by mktemp -d), so no one else can
+  # plant a symlink in it. This function itself never creates symlinks (they
+  # become .SYMLINK.txt notes), so no parent of any output path can be a link.
+  # The path must be exactly what mktemp -d produced here (no trailing slash,
+  # no other location), so a link like /some/link/ cannot slip past [ -L ].
+  local first mode_now
+  if ! [[ "$dir" =~ ^/tmp/agy-review-[A-Za-z0-9]{10}$ ]] || [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -O "$dir" ]; then
+    echo "!! snapshot directory is not a fresh private empty directory" >&2; return 1
+  fi
+  mode_now="$(stat -c %a -- "$dir")" || return 1
+  first="$(find "$dir" -mindepth 1 -print -quit)" || return 1
+  if [ "$mode_now" != 700 ] || [ -n "$first" ]; then
+    echo "!! snapshot directory is not a fresh private empty directory" >&2; return 1
+  fi
+  _snap_inner() {
+    list="$(mktemp)" || return 1
+    files="$(mktemp)" || return 1
+    others="$(mktemp)" || return 1
+    git ls-tree -r -z --full-tree "$FULL_COMMIT" > "$list" || return 1
+    [ -s "$list" ] || return 1
+    while IFS= read -r -d '' line; do
+      meta="${line%%$'\t'*}"; path="${line#*$'\t'}"
+      mode="${meta%% *}"; meta="${meta#* }"; sha="${meta#* }"
+      case "/$path/" in */../*|*/./*|//*|*//*) echo "!! unsafe path in tree: refusing" >&2; return 1 ;; esac
+      case "$mode" in
+        100644|100755) dest="$dir/$path" ;;
+        120000) dest="$dir/$path.SYMLINK.txt" ;;
+        160000) dest="$dir/$path.SUBMODULE.txt" ;;
+        *) echo "!! unexpected tree entry mode $mode" >&2; return 1 ;;
+      esac
+      if [ -e "$dest" ] || [ -L "$dest" ]; then
+        echo "!! snapshot name collision ($path): refusing" >&2; return 1
+      fi
+      mkdir -p -- "$(dirname -- "$dest")" || return 1
+      case "$mode" in
+        100644|100755) git cat-file blob "$sha" > "$dest" || return 1 ;;
+        120000) target="$(git cat-file blob "$sha")" || return 1
+                printf 'symlink -> %s\n' "$target" > "$dest" || return 1 ;;
+        160000) printf 'submodule at commit %s (content not part of this commit)\n' "$sha" > "$dest" || return 1 ;;
+      esac
+      n=$((n + 1))
+    done < "$list"
+    local want got bad
+    tr -cd '\0' < "$list" > "$others" || return 1      # reuse the temp file: NUL count of the listing
+    want="$(wc -c < "$others")" || return 1
+    find "$dir" -type f -printf '\0' > "$files" || return 1
+    find "$dir" ! -type f ! -type d -printf '\0' > "$others" || return 1
+    got="$(wc -c < "$files")" || return 1
+    bad="$(wc -c < "$others")" || return 1
+    [ "$n" -gt 0 ] && [ "$n" -eq "$want" ] && [ "$n" -eq "$got" ] && [ "$bad" -eq 0 ]
+  }
+  _snap_inner || rc=1
+  local t
+  for t in "$list" "$files" "$others"; do       # whatever was created is removed, even on an early failure
+    [ -n "$t" ] && { rm -f -- "$t" || rc=1; }
+  done
+  return "$rc"
+}
+
+# Runs in a subshell so the EXIT trap removes the snapshot on every exit path,
+# including SIGINT / SIGTERM / SIGHUP (converted to exit). Leftovers from a
+# SIGKILL are swept at the start of the next run (own /tmp/agy-review-* dirs
+# older than a day).
+run_antigravity() (
   local f="$OUT/antigravity-${STAMP}-${COMMIT}.md"
   echo ">> Antigravity adversarial design audit -> $f"
   {
@@ -270,41 +348,69 @@ run_antigravity() {
     echo "commit: ${COMMIT}   date: $(date -Iseconds)"
     echo
   } > "$f"
-  # --mode plan keeps it read-only (no edits); --dangerously-skip-permissions is
-  # required so headless mode does not auto-deny read tools (grep/find/cat) it
-  # cannot prompt for. plan mode bounds the "dangerously": it still cannot write.
-  # --print-timeout: agy's own print-mode wait defaults to 5m regardless of the
-  # outer `timeout "$TIMEOUT"` wrapper - a real audit at --effort high routinely
-  # runs past 5m and was observed returning a "partial output" stub instead of
-  # a verdict (2026-09-11). Match it to $TIMEOUT so agy's own deadline is the
-  # binding one.
-  # See run_codex()'s identical comment above for why this is an `if`
-  # over the pipeline, not `PIPELINE || true`.
-  local agy_exit
-  if timeout "$TIMEOUT" agy -p "$ANTIGRAVITY_PROMPT" \
-    --add-dir "$REPO" --effort high --mode plan --dangerously-skip-permissions \
-    --print-timeout "${TIMEOUT}s" --output-format text 2>&1 | tee -a "$f"; then
-    agy_exit=0
-  else
-    agy_exit="${PIPESTATUS[0]}"
+  # 2026-11-28: agy is no longer called directly. It runs as a dedicated OS
+  # user through `agy-safe` (credentials fetched from a secret store for the
+  # duration of one run, shell tool always denied). That user cannot read this
+  # checkout, so the audit reads a snapshot of the exact commit, owned by the
+  # invoking user with group = the agy user's group, dirs 750 / files 640
+  # (no execute bits are restored): the reviewer can read it but the OS denies
+  # every write, so the snapshot is read-only by permission, not only by an
+  # agent mode flag (agy's file-write tools cannot be disabled by settings).
+  # Only the snapshot is protected this way; the agy user's own home is not.
+  local agy_safe="${AGY_SAFE:-agy-safe}"
+  local group="${AGY_REVIEW_GROUP:-agyrunner}"
+  if ! command -v "$agy_safe" >/dev/null 2>&1; then
+    echo "!! $agy_safe not found on PATH (set AGY_SAFE)" | tee -a "$f"
+    exit 1
   fi
-  if [ "$agy_exit" -ne 0 ]; then
-    echo "!! agy failed or timed out (exit $agy_exit)" | tee -a "$f"
-    return 1
+  find /tmp -maxdepth 1 -type d -name 'agy-review-??????????' -user "$(id -u)" -mmin +1440 \
+    -exec rm -rf -- {} + 2>/dev/null || true
+  local snap=""
+  trap 'case "$snap" in /tmp/agy-review-??????????) rm -rf -- "$snap" ;; esac' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  snap="$(mktemp -d /tmp/agy-review-XXXXXXXXXX)" || { echo "!! mktemp failed" | tee -a "$f"; exit 1; }
+  case "$snap" in /tmp/agy-review-??????????) ;; *) echo "!! unexpected snapshot path" | tee -a "$f"; snap=""; exit 1 ;; esac
+  if ! _build_snapshot "$snap" || ! chgrp -R "$group" "$snap" \
+      || ! find "$snap" -type d -exec chmod 750 {} + || ! find "$snap" -type f -exec chmod 640 {} +; then
+    echo "!! could not prepare the review snapshot" | tee -a "$f"
+    exit 1
   fi
-  _assert_tree_unchanged "$f" || return 1
+  local prompt="The repository to audit is a read-only snapshot of commit ${COMMIT} at the directory ${snap} (every tracked file of that commit, byte-for-byte; symlinks and submodules appear as .SYMLINK.txt / .SUBMODULE.txt notes). Read files there with your file-reading tools; shell commands are not available. Wherever the instructions below say 'this repository' or 'in this repo', they mean that directory.
+
+${ANTIGRAVITY_PROMPT}"
+  # agy's run time is capped by the wrapper (--max-sec, at most 1800 s). The
+  # parent waits for lock + run + margin, so it normally returns only after
+  # agy has finished and the snapshot can be removed safely. If it still
+  # returns first (124), the audit fails closed: no verdict line, no PASS.
+  local run=$(( TIMEOUT > 1800 ? 1800 : (TIMEOUT < 60 ? 60 : TIMEOUT) ))
+  # Both exit statuses are taken explicitly (no reliance on pipefail / set -e):
+  # a failing agy-safe or a failing tee both reject the review.
+  local agy_exit tee_exit
+  local -a st
+  set +e
+  "$agy_safe" -p "$prompt" --effort high --max-sec "$run" --lock-wait 120 --timeout "$(( run + 120 + 120 ))" 2>&1 | tee -a "$f"
+  st=("${PIPESTATUS[@]}")
+  set -e
+  agy_exit="${st[0]:-1}"; tee_exit="${st[1]:-1}"
+  if [ "$agy_exit" -ne 0 ] || [ "$tee_exit" -ne 0 ]; then
+    echo "!! agy-safe failed or timed out (exit $agy_exit, tee $tee_exit)" | tee -a "$f"
+    exit 1
+  fi
+  _assert_tree_unchanged "$f" || exit 1
   local verdict
   verdict="$(_verdict_of "$f")"
   if [ -z "$verdict" ]; then
     echo "!! agy exited 0 but no PASS/PASS-with-nits/CHANGES-REQUIRED verdict was found in $f" | tee -a "$f"
-    return 1
+    exit 1
   fi
   if [ "$verdict" = "CHANGES-REQUIRED" ]; then
     echo "   review completed: CHANGES-REQUIRED (publication blocked) -> $f"
-    return 2
+    exit 2
   fi
   echo "   done: $f ($verdict)"
-}
+)
 
 # Exit code convention (Codex#5 / Antigravity SKOS-ADV-20, round 17):
 #   0 = every requested reviewer completed AND said PASS/PASS-with-nits
