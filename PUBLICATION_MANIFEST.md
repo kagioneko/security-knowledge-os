@@ -1,16 +1,16 @@
-# Publication Manifest — Security Knowledge OS v0.4.0
+# Publication Manifest — Security Knowledge OS v0.4.1
 
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `63e43f6` (2026-10-23: KU-0016 governance KU `03b57e7` + Codex pre-publication audit fixes `23e6a06` + this round's linear-time URL-userinfo fix, certifi `2026.10.19` for PYSEC-2026-4320, and publication-count refresh; v0.4.0 was `4ac7982`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `34bb19d` (2026-11-29: v0.4.1 — fixes for the Antigravity adversarial design audit of `864bff0` (HIGH ADV-01/02 `c3eff38`, MEDIUM ADV-03/04/05 `91d20e8`, Codex review follow-ups `b034f83`, LOW ADV-06 `ec55d46`), filelock `4.2.1` + msgpack `1.2.3` for 14 dev-tool CVEs, and the cross-review script now runs Antigravity as a dedicated OS user on a read-only snapshot `864bff0`; the v0.4.0 manifest was for `63e43f6` (2026-10-23: KU-0016 governance KU `03b57e7` + Codex pre-publication audit fixes `23e6a06` + this round's linear-time URL-userinfo fix, certifi `2026.10.19` for PYSEC-2026-4320, and publication-count refresh; v0.4.0 was `4ac7982`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
   review records below are the **pre-rewrite** ones - see `docs/history-rewrite-map.md` for old -> new.
 - Licence: **Apache-2.0** (`LICENSE`, `NOTICE`, `pyproject.toml`)
 - Tracked files: **249**
-- Tests: **1002** items (1001 pass, 1 skip = JA-R02)
+- Tests: **1060** items (1059 pass, 1 skip = JA-R02)
 - `scripts/preflight.py`: **PASS** (now also verifies the documented
   quickstart `pip install -e` command installs every declared extra,
   pins `constraints.txt`, AND passes `--build-constraint constraints.txt`
@@ -823,6 +823,32 @@ review; regenerate with `git ls-files` after any change.
   confusion, stale counts); all fixed in `416229d`. Codex round 2 (`bd61f34`)
   **PASS-with-nits**, all round-1 findings confirmed resolved; the one test nit
   (unknown check with manual_review stays UNKNOWN) added in `62fea58`.
+
+  **v0.4.1 adversarial audit and fixes** (2026-11-28 -- 2026-11-29, scoped to
+  `d49328d..34bb19d`). Antigravity adversarial design audit of `864bff0` (run
+  for the first time as a dedicated OS user on a read-only snapshot of the
+  commit) **CHANGES-REQUIRED**: HIGH ADV-01 (a newline in the scanned config
+  file name ended the YAML comment of the generated `<server>.yaml` /
+  `_agent.yaml` and injected posture keys that pulled UNKNOWN to PASS), HIGH
+  ADV-02 (container and filesystem scanners reported `sandboxed: true` /
+  `fs_scope: project` for `CAP_`-prefixed and other escape capabilities,
+  `--cgroupns=host`, `label=disable`, `container:` namespace sharing, `//`
+  root mounts, `~/.ssh` / `/etc` paths and `--root=/` beside a decoy path),
+  MEDIUM ADV-03 (blank outbound destinations and whitespace pack evidence
+  pulled UNKNOWN to PASS), ADV-04 (unvalidated pack id in `skos pack remove`
+  unlinked symlinks outside `active/`), ADV-05 (safe-test and report-group
+  changes did not need approval; `skos pack install` read the ZIP twice), and
+  LOW ADV-06 (symlink-loop crash, `secret` rows accepted by the integrity
+  check, confidential/internal packs not routed to human review, duplicate
+  tool names, U+2028/2029 in report lines). All fixed with regression tests
+  (58 new test items; the HIGH, MEDIUM and LOW sets were each checked to fail
+  on the code before their fix). Codex reviews: HIGH+MEDIUM
+  round 1 **FAIL** (an absolute path that is not a known sensitive location
+  was still reported as `project`; the diff baseline shown before install was
+  not pinned) -> fixed in `b034f83` (such paths are now unknown - a behaviour
+  change; `install()` re-checks the previously active manifest) -> round 2
+  **PASS**; LOW round 1 **PASS** (optional: an integration test for a
+  `secret` index row, and one that checks the review gate's output limits).
 
 ## Tracked files by area
 
