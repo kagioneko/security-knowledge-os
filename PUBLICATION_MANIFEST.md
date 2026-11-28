@@ -3,14 +3,14 @@
 Snapshot of what the first public push contains. Generated for the pre-publication
 review; regenerate with `git ls-files` after any change.
 
-- Commit: `34bb19d` (2026-11-29: v0.4.1 — fixes for the Antigravity adversarial design audit of `864bff0` (HIGH ADV-01/02 `c3eff38`, MEDIUM ADV-03/04/05 `91d20e8`, Codex review follow-ups `b034f83`, LOW ADV-06 `ec55d46`), filelock `4.2.1` + msgpack `1.2.3` for 14 dev-tool CVEs, and the cross-review script now runs Antigravity as a dedicated OS user on a read-only snapshot `864bff0`; the v0.4.0 manifest was for `63e43f6` (2026-10-23: KU-0016 governance KU `03b57e7` + Codex pre-publication audit fixes `23e6a06` + this round's linear-time URL-userinfo fix, certifi `2026.10.19` for PYSEC-2026-4320, and publication-count refresh; v0.4.0 was `4ac7982`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
+- Commit: `0355f4d` (2026-11-29: v0.4.1 — SBOM own-version fix `0355f4d` on top of release commit `34bb19d`; fixes for the Antigravity adversarial design audit of `864bff0` (HIGH ADV-01/02 `c3eff38`, MEDIUM ADV-03/04/05 `91d20e8`, Codex review follow-ups `b034f83`, LOW ADV-06 `ec55d46`), filelock `4.2.1` + msgpack `1.2.3` for 14 dev-tool CVEs, and the cross-review script now runs Antigravity as a dedicated OS user on a read-only snapshot `864bff0`; the v0.4.0 manifest was for `63e43f6` (2026-10-23: KU-0016 governance KU `03b57e7` + Codex pre-publication audit fixes `23e6a06` + this round's linear-time URL-userinfo fix, certifi `2026.10.19` for PYSEC-2026-4320, and publication-count refresh; v0.4.0 was `4ac7982`: role-confusion KU-0015 / rule PI-004 / safe test ST-RC-001 + urllib3 2.8.0; v0.3.0 `2627b44` added whole-agent capability labels for the `capgraph` pack; 0.2.0 was `316e8c6`, 0.1.0 `a7f463d`)
 - History: rewritten once on 2026-09-20, before first publication, to normalise author/committer identity to the
   GitHub no-reply address (one commit message also scrubbed of a local account name). Every commit's tree is
   identical before and after, so the reviewed content is the published content; commit hashes cited in the
   review records below are the **pre-rewrite** ones - see `docs/history-rewrite-map.md` for old -> new.
 - Licence: **Apache-2.0** (`LICENSE`, `NOTICE`, `pyproject.toml`)
-- Tracked files: **249**
-- Tests: **1060** items (1059 pass, 1 skip = JA-R02)
+- Tracked files: **250**
+- Tests: **1061** items (1060 pass, 1 skip = JA-R02)
 - `scripts/preflight.py`: **PASS** (now also verifies the documented
   quickstart `pip install -e` command installs every declared extra,
   pins `constraints.txt`, AND passes `--build-constraint constraints.txt`
@@ -842,7 +842,10 @@ review; regenerate with `git ls-files` after any change.
   check, confidential/internal packs not routed to human review, duplicate
   tool names, U+2028/2029 in report lines). All fixed with regression tests
   (58 new test items; the HIGH, MEDIUM and LOW sets were each checked to fail
-  on the code before their fix). Codex reviews: HIGH+MEDIUM
+  on the code before their fix). The release review (Codex) found the SBOM's
+  own component still said version 0.1.0 (hard-coded since the first
+  release); `scripts/generate_sbom.py` now reads it from `pyproject.toml` and
+  `tests/unit/test_sbom_version.py` checks it. Codex reviews: HIGH+MEDIUM
   round 1 **FAIL** (an absolute path that is not a known sensitive location
   was still reported as `project`; the diff baseline shown before install was
   not pinned) -> fixed in `b034f83` (such paths are now unknown - a behaviour
@@ -860,7 +863,7 @@ check enforces (total tracked files, total tests) are kept current above.
 | area | files | notes |
 | --- | --- | --- |
 | `app/` | 77 (.py) | engine, models, policy, retrieval, reviewer, llm, storage, eval, cli, main, packs (Update Pack manager), adapters (MCP config scan, capability labels) |
-| `tests/` | 88 | 57 test modules + fixtures |
+| `tests/` | 89 | 58 test modules + fixtures |
 | `knowledge/` | 25 | 15 public KUs + `private/` skeleton (README + 2 `.gitkeep`) + category `.gitkeep`s |
 | `rules/` | 14 | 8 rule YAMLs + category `.gitkeep`s |
 | `safe_tests/` | 5 | 5 vetted templates |
