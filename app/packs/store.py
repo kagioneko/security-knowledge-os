@@ -482,9 +482,14 @@ def install(
     today: date | None = None,
     archive: bytes | None = None,
     expect_manifest_sha256: str | None = None,
+    expect_previous_sha256: str | None = None,
 ) -> ChangePlan:
     """``archive`` / ``expect_manifest_sha256``: install exactly the bytes (and
-    the manifest) the operator was shown; a mismatch installs nothing."""
+    the manifest) the operator was shown. ``expect_previous_sha256``: the
+    manifest sha256 of the version that was active when the diff was shown
+    ("" = none was installed); if another process changed it since, the diff
+    the operator approved is not the one that would apply, so nothing is
+    installed (Codex review of ADV-05)."""
     home = home or skos_home()
     with _locked(home):
         try:
@@ -501,6 +506,14 @@ def install(
             audit(home, "install", source=zip_path.name, install_result="rejected-changed",
                   verification_result="the pack changed after it was reviewed")
             raise PackStoreError("the pack changed after it was reviewed; nothing was installed")
+        if expect_previous_sha256 is not None:
+            now_previous = plan.previous.manifest_sha256 if plan.previous else ""
+            if now_previous != expect_previous_sha256:
+                audit(home, "install", source=zip_path.name, install_result="rejected-baseline-changed",
+                      verification_result="the active version changed after the diff was shown")
+                raise PackStoreError(
+                    "the active version changed after the diff was shown; review again"
+                )
         audit_base = {
             "pack_id": m.pack_id,
             "old_version": plan.previous.version if plan.previous else None,

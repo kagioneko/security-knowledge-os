@@ -1219,3 +1219,45 @@ def test_adv05_install_refuses_a_pack_other_than_the_reviewed_one(
     done = install(reviewed, catalogue, trusted=trusted, today=TODAY, archive=reviewed.read_bytes(),
                    expect_manifest_sha256=plan.verified.manifest_sha256)
     assert done.verified.manifest.version == "2026.10.0"
+
+
+def test_adv05_install_refuses_when_the_active_version_changed_since_the_diff(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    """The diff shown was A -> C; if another process activates B before the
+    install, B -> C was never reviewed, so nothing is installed."""
+    _install(_zip(tmp_path / "a", key), catalogue, trusted)
+    target = _zip(tmp_path / "c", key, manifest=_manifest(version="2026.12.0"))
+    plan = store_mod.plan_install(target, trusted=trusted, today=TODAY)
+    shown_previous = plan.previous.manifest_sha256 if plan.previous else ""
+    _install(_zip(tmp_path / "b", key, manifest=_manifest(version="2026.11.0")), catalogue, trusted)
+    with pytest.raises(PackStoreError, match="active version changed"):
+        install(target, catalogue, trusted=trusted, today=TODAY, approve_sensitive=True,
+                expect_manifest_sha256=plan.verified.manifest_sha256,
+                expect_previous_sha256=shown_previous)
+    assert load_state(home).packs["demo"].version == "2026.11.0"
+
+
+def test_adv05_taking_a_rule_out_of_a_group_needs_approval(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    two = _manifest(report_groups={"exposure": ["DEMO-001"], "auth": ["DEMO-001"]})
+    _install(_zip(tmp_path / "v1", key, manifest=two), catalogue, trusted)
+    fewer = _zip(tmp_path / "v2", key, manifest=_manifest(
+        version="2026.11.0", report_groups={"exposure": ["DEMO-001"], "auth": []}))
+    with pytest.raises(PackStoreError, match=r"report group auth: rules removed \['DEMO-001'\]"):
+        _install(fewer, catalogue, trusted)
+
+
+def test_adv05_rollback_that_drops_a_group_needs_approval(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    _install(_zip(tmp_path / "v1", key, manifest=_manifest(report_groups={})), catalogue, trusted)
+    _install(_zip(tmp_path / "v2", key, manifest=_manifest(version="2026.11.0")), catalogue, trusted)
+    with pytest.raises(PackStoreError, match="report group exposure: removed"):
+        rollback("demo", "2026.10.0", catalogue, trusted=trusted, today=TODAY)
+    rollback("demo", "2026.10.0", catalogue, trusted=trusted, today=TODAY, approve_sensitive=True)
+    assert load_state(home).packs["demo"].version == "2026.10.0"

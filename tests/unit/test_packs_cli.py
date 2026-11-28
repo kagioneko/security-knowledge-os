@@ -135,3 +135,29 @@ def test_f20_list_shows_orphaned_active_packs(env: Path,
     capsys.readouterr()
     assert main(["pack", "list"]) == 1
     assert "missing from installed.json" in capsys.readouterr().out
+
+
+def test_adv05_cli_installs_the_bytes_it_showed(
+    env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Swapping the ZIP on disk after the diff is printed must not change what
+    is installed (Antigravity ADV-05)."""
+    import shutil
+
+    import app.pack_cli as pack_cli
+    from app.packs.store import load_state
+
+    src, dist = env / "src", env / "dist"
+    assert main(["pack", "build", str(src), "--out", str(dist)]) == 0
+    shown = dist / "demo-2026.10.0.zip"
+    assert main(["pack", "build", str(src), "--out", str(env / "evil"), "--version", "2026.12.0"]) == 0
+    evil = env / "evil" / "demo-2026.12.0.zip"
+    real_plan = pack_cli.plan_install
+
+    def plan_then_swap(*a, **k):  # type: ignore[no-untyped-def]
+        plan = real_plan(*a, **k)
+        shutil.copyfile(evil, shown)  # another local user swaps the file
+        return plan
+    monkeypatch.setattr(pack_cli, "plan_install", plan_then_swap)
+    assert main(["pack", "install", str(shown), "--allow-unsigned"]) == 0
+    assert load_state().packs["demo"].version == "2026.10.0"

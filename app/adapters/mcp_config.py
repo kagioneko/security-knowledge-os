@@ -489,8 +489,10 @@ def _sensitive_host_path(norm: str, home: str) -> bool:
 
 
 def _fs_scope(paths: list[str]) -> str | None:
-    """Scope of the positional path arguments of a filesystem-style server;
-    None if any path cannot be resolved from the config alone."""
+    """Scope of the positional path arguments of a filesystem-style server:
+    "root" or "home" when a path is a known system root, home directory or
+    credential location; None (unknown) otherwise - the config cannot prove
+    that any other path is confined to a project."""
     if not paths:
         return None
     home = str(Path.home())
@@ -520,8 +522,12 @@ def _fs_scope(paths: list[str]) -> str | None:
         ):
             scopes.append("home")
         else:
-            scopes.append("project")
-    for scope in ("root", "home", "project"):
+            # Not a known sensitive location is not evidence of a project
+            # directory: it may be a link to /etc, a macOS /private/etc, a
+            # keychain folder, ... The config alone does not establish the
+            # boundary, so the scope is unknown (Codex review of ADV-02).
+            return None
+    for scope in ("root", "home"):
         if scope in scopes:
             return scope
     return None  # pragma: no cover

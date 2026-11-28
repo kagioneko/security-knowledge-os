@@ -66,7 +66,8 @@ def test_labels_of_known_servers(tmp_path: Path) -> None:
     # a project directory may hold secrets, but that is not visible
     assert by["project"].labels["sensitive_read"] is None
     assert by["project"].labels["persistence"] is True  # CI config, hooks, CLAUDE.md
-    assert by["project"].write_scope == "project"
+    # /srv/app is not provably confined to a project (Codex review of ADV-02)
+    assert by["project"].write_scope is None
     assert by["mem"].labels["persistence"] is True  # loaded into later sessions
 
 

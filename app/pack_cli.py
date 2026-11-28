@@ -127,6 +127,7 @@ def _cmd_install(args: argparse.Namespace, s: Settings) -> int:
         args.zip, load_rules(s.rules_root),
         allow_unsigned=args.allow_unsigned, approve_sensitive=args.approve_sensitive,
         archive=archive, expect_manifest_sha256=plan.verified.manifest_sha256,
+        expect_previous_sha256=plan.previous.manifest_sha256 if plan.previous else "",
     )
     dm = done.verified.manifest
     print(f"installed and activated {dm.pack_id} {dm.version} ({skos_home()})")

@@ -43,7 +43,9 @@ def test_stdio_servers(tmp_path: Path) -> None:
     assert facts["fs"]["fs_scope"] == "home"
     assert facts["fs"]["can_write"] is True and facts["fs"]["shell_exec"] is False
     assert facts["fs-pinned"]["version_pinned"] is True
-    assert facts["fs-pinned"]["fs_scope"] == "project"
+    # a path that is not a known sensitive location is not proof of a project
+    # directory (Codex review of ADV-02): unknown
+    assert facts["fs-pinned"]["fs_scope"] is None
 
     assert facts["gh"]["secrets_in_config"] is True
     assert facts["gh"]["token_scope"] is None  # a token exists; its scope must be asked
@@ -160,9 +162,9 @@ def test_container_arguments(tmp_path: Path, args: list[str], sandboxed: bool | 
     ("path", "scope"),
     [
         ("/srv/app/../..", "root"),
-        ("/srv/app", "project"),
+        ("/srv/app", None),          # not provably a project (Codex review of ADV-02)
         ("~/", "home"),
-        ("$HOME/work", "project"),
+        ("$HOME/work", None),
         ("/home", "home"),
         ("./data", None),
         ("$DATA_DIR", None),
@@ -501,8 +503,10 @@ def test_adv02_container_isolation_fails_closed(tmp_path: Path, args: list[str],
         (["~/.aws/credentials"], "home"),
         (["$HOME/.config"], "home"),
         (["/home/someone/.gnupg"], "home"),
-        (["~/work/project"], "project"),
-        (["/srv/app"], "project"),
+        (["~/work/project"], None),
+        (["/srv/app"], None),
+        (["/private/etc"], None),
+        (["/Users/alice/Library/Keychains"], None),
     ],
 )
 def test_adv02_sensitive_paths_are_not_project(tmp_path: Path, args: list[str], scope: str) -> None:
