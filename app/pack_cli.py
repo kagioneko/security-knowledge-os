@@ -110,7 +110,10 @@ def _cmd_diff(args: argparse.Namespace, s: Settings) -> int:
 
 
 def _cmd_install(args: argparse.Namespace, s: Settings) -> int:
-    plan = plan_install(args.zip, allow_unsigned=args.allow_unsigned)
+    # Read the ZIP once: the diff shown and the pack installed are the same
+    # bytes, even if the file is swapped in between (Antigravity ADV-05).
+    archive = read_zip_bytes(args.zip)
+    plan = plan_install(args.zip, allow_unsigned=args.allow_unsigned, archive=archive)
     m = plan.verified.manifest
     old = plan.previous.version if plan.previous else "not installed"
     print(f"{m.pack_id}: {old} -> {m.version} [{m.classification.value}, "
@@ -120,11 +123,13 @@ def _cmd_install(args: argparse.Namespace, s: Settings) -> int:
         print("\nNOT installed: review the changes above, then re-run with --approve-sensitive",
               file=sys.stderr)
         return 1
-    install(
+    done = install(
         args.zip, load_rules(s.rules_root),
         allow_unsigned=args.allow_unsigned, approve_sensitive=args.approve_sensitive,
+        archive=archive, expect_manifest_sha256=plan.verified.manifest_sha256,
     )
-    print(f"installed and activated {m.pack_id} {m.version} ({skos_home()})")
+    dm = done.verified.manifest
+    print(f"installed and activated {dm.pack_id} {dm.version} ({skos_home()})")
     return 0
 
 

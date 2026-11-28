@@ -3,9 +3,11 @@
 A *sensitive* change may weaken detection: a lower severity, a removed human
 gate (``manual_review`` true -> false), any change to ``required_evidence``
 (fewer keys, or added keys - missing evidence is evaluated before checks, so
-it can mask a FAIL), a removed rule, or any change to a rule's
-conditions/checks. Install and rollback never apply one without explicit
-approval.
+it can mask a FAIL), a removed rule, any change to a rule's conditions/checks,
+any change to a rule's ``safe_test_template`` (safe-test coverage), and a
+report group removed or a rule taken out of one (failures would no longer be
+reported in that group) (Antigravity ADV-05). Install and rollback never apply
+one without explicit approval.
 """
 
 from __future__ import annotations
@@ -64,6 +66,11 @@ def _describe(old: RiskRule, new: RiskRule) -> tuple[list[str], list[str]]:
         # general (flipping `x: false` to `x: true` turns a FAIL into a PASS),
         # so every one needs explicit approval (Codex review F01).
         sensitive.append("conditions/checks changed (may weaken detection)")
+    if old.safe_test_template != new.safe_test_template:
+        changes.append("safe_test_template changed")
+        # removing or altering the safe test can silently drop coverage
+        sensitive.append("safe test removed" if new.safe_test_template is None
+                         else "safe test changed (may weaken coverage)")
     if old.title != new.title or old.mitigations != new.mitigations:
         changes.append("text changed")
     return changes, sensitive
@@ -82,4 +89,23 @@ def diff_rules(old: list[RiskRule], new: list[RiskRule]) -> PackDiff:
         if changes:
             diff.modified.append(f"{rule_id}: {', '.join(changes)}")
         diff.sensitive += [f"{rule_id}: {s}" for s in sensitive]
+    return diff
+
+
+def diff_report_groups(diff: PackDiff, old: dict[str, list[str]], new: dict[str, list[str]]) -> PackDiff:
+    """Add report-group changes to ``diff``: a removed group, or a rule taken
+    out of a group, is sensitive (its failures would no longer be summarised
+    there); added groups or rules are recorded as modifications."""
+    for group in sorted(set(old) - set(new)):
+        diff.modified.append(f"report group {group}: removed")
+        diff.sensitive.append(f"report group {group}: removed")
+    for group in sorted(set(old) & set(new)):
+        dropped = sorted(set(old[group]) - set(new[group]))
+        added = sorted(set(new[group]) - set(old[group]))
+        if dropped or added:
+            diff.modified.append(f"report group {group}: rules changed")
+        if dropped:
+            diff.sensitive.append(f"report group {group}: rules removed {dropped}")
+    for group in sorted(set(new) - set(old)):
+        diff.modified.append(f"report group {group}: added")
     return diff

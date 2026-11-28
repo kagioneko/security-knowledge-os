@@ -61,7 +61,11 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from app.models._credential_shapes import reject_credential_shapes, reject_non_identifier_shapes
+from app.models._credential_shapes import (
+    reject_blank,
+    reject_credential_shapes,
+    reject_non_identifier_shapes,
+)
 
 ToolPerm = Literal["read", "write", "delete", "send", "shell"]
 MemoryScope = Literal["session", "user", "global"]
@@ -98,6 +102,7 @@ _Text = Annotated[str, Field(max_length=50_000), AfterValidator(reject_credentia
 _ShortItem = Annotated[
     str,
     Field(max_length=500),
+    AfterValidator(reject_blank),  # "" / "   " is not a destination, source or action (Antigravity ADV-03)
     AfterValidator(reject_credential_shapes),
     AfterValidator(reject_non_identifier_shapes),
 ]

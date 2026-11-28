@@ -1131,3 +1131,91 @@ def test_issue_license_does_not_write_through_a_symlink(
     )
     assert victim.read_bytes() == b"precious"
     assert not (out_dir / "demo.lic").is_symlink()
+
+
+# --- Antigravity adversarial audit 2026-11-28 (ADV-03 / ADV-04 / ADV-05) -----
+
+
+@pytest.mark.parametrize("pack_id", ["../../outside-link", "/tmp/any-link", "Demo", "a", "demo/../x"])
+def test_adv04_remove_and_rollback_reject_path_like_pack_ids(
+    tmp_path: Path, home: Path, catalogue: RuleCatalogue, trusted: dict[str, TrustedKey],
+    pack_id: str,
+) -> None:
+    """`skos pack remove ../../link` must not unlink a symlink outside active/."""
+    victim_dir = tmp_path / "victim"
+    victim_dir.mkdir()
+    link = victim_dir / "outside-link"
+    link.symlink_to(victim_dir)
+    (home / "active").mkdir(parents=True)
+    with pytest.raises(PackStoreError, match="invalid pack id"):
+        remove(pack_id)
+    with pytest.raises(PackStoreError, match="invalid pack id"):
+        rollback(pack_id, "2026.10.0", catalogue, trusted=trusted, today=TODAY)
+    assert link.is_symlink()
+
+
+def test_adv04_corrupt_registry_with_a_path_key_fails_closed(home: Path) -> None:
+    home.mkdir(parents=True)
+    (home / "installed.json").write_text(json.dumps({"packs": {"../x": {}}}))
+    with pytest.raises(PackStoreError, match="installed.json"):
+        load_state(home)
+
+
+@pytest.mark.parametrize("dest", ["", "   ", "\t"])
+def test_adv03_blank_outbound_destination_is_rejected(dest: str) -> None:
+    from pydantic import ValidationError
+
+    from app.models.answer import AnswerPatch
+
+    with pytest.raises(ValidationError):
+        AssessmentInput.model_validate({"name": "x", "outbound": {"enabled": True, "destinations": [dest]}})
+    with pytest.raises(ValidationError):
+        AnswerPatch.model_validate({"outbound_destinations": [dest]})
+
+
+def test_adv03_whitespace_does_not_count_as_pack_evidence() -> None:
+    from app.reviewer.extensions import _gives_evidence
+
+    for blank in ("", "   ", [], ["  "], None):
+        assert _gives_evidence(blank) is False
+    for real in ("npx server", True, False, ["/srv"]):
+        assert _gives_evidence(real) is True
+
+
+def test_adv05_safe_test_removal_and_change_are_sensitive(tmp_path: Path) -> None:
+    with_test = _RULE + "safe_test_template: run the demo probe\n"
+    old = _rules(with_test, tmp_path / "old")
+    gone = _rules(_RULE, tmp_path / "gone")
+    other = _rules(_RULE + "safe_test_template: something else\n", tmp_path / "other")
+    assert any("safe test removed" in s for s in diff_rules(old, gone).sensitive)
+    assert any("safe test changed" in s for s in diff_rules(old, other).sensitive)
+
+
+def test_adv05_report_group_removal_needs_approval(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    _install(_zip(tmp_path / "v1", key), catalogue, trusted)
+    no_group = _zip(tmp_path / "v2", key, manifest=_manifest(version="2026.11.0", report_groups={}))
+    with pytest.raises(PackStoreError, match="report group exposure: removed"):
+        _install(no_group, catalogue, trusted)
+    assert load_state(home).packs["demo"].version == "2026.10.0"
+    _install(no_group, catalogue, trusted, approve_sensitive=True)
+    assert load_state(home).packs["demo"].version == "2026.11.0"
+
+
+def test_adv05_install_refuses_a_pack_other_than_the_reviewed_one(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    """The bytes shown are the bytes installed; a different manifest installs nothing."""
+    reviewed = _zip(tmp_path / "a", key)
+    swapped = _zip(tmp_path / "b", key, manifest=_manifest(version="2026.12.0"))
+    plan = store_mod.plan_install(reviewed, trusted=trusted, today=TODAY)
+    with pytest.raises(PackStoreError, match="changed after it was reviewed"):
+        install(swapped, catalogue, trusted=trusted, today=TODAY,
+                expect_manifest_sha256=plan.verified.manifest_sha256)
+    assert load_state(home).packs == {}
+    done = install(reviewed, catalogue, trusted=trusted, today=TODAY, archive=reviewed.read_bytes(),
+                   expect_manifest_sha256=plan.verified.manifest_sha256)
+    assert done.verified.manifest.version == "2026.10.0"

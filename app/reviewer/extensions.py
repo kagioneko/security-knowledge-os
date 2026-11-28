@@ -91,10 +91,23 @@ def extension_facts(inp: AssessmentInput, vocabulary: Vocabulary) -> dict[str, F
     return facts
 
 
+def _gives_evidence(value: object) -> bool:
+    """A value that actually says something: a bool, a non-blank string, or a
+    list with at least one non-blank string. "" / "   " / [] / ["  "] do not
+    (Antigravity ADV-03: whitespace satisfied required_evidence)."""
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return any(isinstance(x, str) and x.strip() for x in value)
+    return False
+
+
 def extension_evidence(inp: AssessmentInput, vocabulary: Vocabulary) -> set[str]:
-    """Pack evidence keys whose field is present and non-empty."""
+    """Pack evidence keys whose field is present and gives evidence."""
     return {
         name
         for name, where in vocabulary.extension_evidence.items()
-        if inp.extensions.get(where.pack, {}).get(where.key) not in (None, "")
+        if _gives_evidence(inp.extensions.get(where.pack, {}).get(where.key))
     }

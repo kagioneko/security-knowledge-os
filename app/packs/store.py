@@ -25,7 +25,7 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -40,8 +40,8 @@ from app.models.pack import PackClassification, PackTrust
 from app.models.report import ReportStatus
 from app.models.risk import RiskRule
 from app.packs.archive import MAX_ENTRY_BYTES, read_pack_zip, read_zip_bytes
-from app.packs.diff import PackDiff, diff_rules
-from app.packs.manifest import allowed_pack_path
+from app.packs.diff import PackDiff, diff_report_groups, diff_rules
+from app.packs.manifest import PACK_ID_PATTERN, _PackId, allowed_pack_path
 from app.packs.signing import TrustedKey
 from app.packs.trusted_keys import TRUSTED_KEYS
 from app.packs.verify import PackVerifyError, Problem, VerifiedPack, parse_manifest, verify_pack
@@ -67,7 +67,9 @@ class InstalledPack(BaseModel):
 class StoreState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    packs: dict[str, InstalledPack] = Field(default_factory=dict)
+    # Keys are pack ids: a corrupted installed.json must not name a path outside
+    # active/ or versions/ (Antigravity ADV-04).
+    packs: dict[_PackId, InstalledPack] = Field(default_factory=dict)
     # Manifest sha256s the operator approved although unsigned. An installed
     # pack is re-verified on every load; an unsigned one loads only if its
     # manifest is still one of these.
@@ -188,7 +190,17 @@ def read_pack_dir(directory: Path) -> dict[str, bytes]:
         shutil.rmtree(snap, ignore_errors=True)
 
 
+def _check_pack_id(pack_id: str) -> str:
+    """Every operation that builds a path from a pack id validates it first, so
+    ``../x`` or an absolute path can never reach active/ or versions/
+    (Antigravity ADV-04: `skos pack remove ../../link` unlinked any symlink)."""
+    if not isinstance(pack_id, str) or not re.fullmatch(PACK_ID_PATTERN, pack_id):
+        raise PackStoreError(f"invalid pack id: must match {PACK_ID_PATTERN}")
+    return pack_id
+
+
 def _active_target(home: Path, pack_id: str) -> Path | None:
+    _check_pack_id(pack_id)
     link = home / "active" / pack_id
     if not link.is_symlink():
         return None
@@ -200,6 +212,7 @@ def _active_target(home: Path, pack_id: str) -> Path | None:
 
 
 def _activate(home: Path, pack_id: str, version: str) -> None:
+    _check_pack_id(pack_id)
     active = _mkdir(home / "active")
     tmp = active / f".{pack_id}-{secrets.token_hex(4)}"
     os.symlink(Path("..") / "versions" / pack_id / version, tmp)
@@ -216,6 +229,7 @@ def _switch(
     recoverable with rollback/remove) instead of silently running an
     unrecorded version. If the link step itself fails, the old registry is
     restored before the error propagates (Codex review F05)."""
+    _check_pack_id(pack_id)
     _save_state(home, new)
     try:
         if version is None:
@@ -297,6 +311,7 @@ class Baseline:
 
     rules: list[RiskRule]
     problem: str | None = None
+    report_groups: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _baseline(
@@ -318,10 +333,12 @@ def _baseline(
             )
         return Baseline([])
     try:
+        installed = _verify_installed(
+            home, pack_id, record, trusted=trusted, today=today, require_license=False
+        )
         return Baseline(
-            _verify_installed(
-                home, pack_id, record, trusted=trusted, today=today, require_license=False
-            ).catalogue.rules
+            installed.catalogue.rules,
+            report_groups={g: list(ids) for g, ids in installed.manifest.report_groups.items()},
         )
     except (PackVerifyError, PackStoreError, OSError) as exc:
         return Baseline(
@@ -394,6 +411,13 @@ def _smoke_test(core: RuleCatalogue, packs: list[VerifiedPack]) -> None:
         raise PackStoreError("smoke test failed: an empty assessment did not complete")
 
 
+def _diff_against(baseline: Baseline, target: VerifiedPack) -> PackDiff:
+    """Rules AND report groups (Antigravity ADV-05) of what is active vs the target."""
+    diff = diff_rules(baseline.rules, target.catalogue.rules)
+    new_groups = {g: list(ids) for g, ids in target.manifest.report_groups.items()}
+    return diff_report_groups(diff, baseline.report_groups, new_groups)
+
+
 def _needs_approval(diff: PackDiff, target: VerifiedPack, baseline: Baseline) -> list[str]:
     """The one approval policy for install AND rollback (Codex review F07)."""
     needs = list(diff.sensitive)
@@ -421,10 +445,14 @@ def plan_install(
     allow_unsigned: bool = False,
     trusted: dict[str, TrustedKey] | None = None,
     today: date | None = None,
+    archive: bytes | None = None,
 ) -> ChangePlan:
-    """Steps 1-10: read, verify, and diff against what is active. Changes nothing."""
+    """Steps 1-10: read, verify, and diff against what is active. Changes nothing.
+    ``archive``: the ZIP bytes already read by the caller, so what is shown and
+    what is installed are the same bytes (Antigravity ADV-05)."""
     home = home or skos_home()
-    archive = read_zip_bytes(zip_path)
+    if archive is None:
+        archive = read_zip_bytes(zip_path)
     files = read_pack_zip(archive)
     verified = verify_pack(
         files,
@@ -438,7 +466,7 @@ def plan_install(
     baseline = _baseline(
         home, verified.manifest.pack_id, previous, trusted=trusted, today=today
     )
-    diff = diff_rules(baseline.rules, verified.catalogue.rules)
+    diff = _diff_against(baseline, verified)
     needs = _needs_approval(diff, verified, baseline)
     return ChangePlan(verified, files, archive, previous, diff, needs)
 
@@ -452,18 +480,27 @@ def install(
     approve_sensitive: bool = False,
     trusted: dict[str, TrustedKey] | None = None,
     today: date | None = None,
+    archive: bytes | None = None,
+    expect_manifest_sha256: str | None = None,
 ) -> ChangePlan:
+    """``archive`` / ``expect_manifest_sha256``: install exactly the bytes (and
+    the manifest) the operator was shown; a mismatch installs nothing."""
     home = home or skos_home()
     with _locked(home):
         try:
             plan = plan_install(
-                zip_path, home=home, allow_unsigned=allow_unsigned, trusted=trusted, today=today
+                zip_path, home=home, allow_unsigned=allow_unsigned, trusted=trusted, today=today,
+                archive=archive,
             )
         except (PackVerifyError, ValueError) as exc:
             audit(home, "install", source=zip_path.name, verification_result=str(exc),
                   install_result="rejected")
             raise
         m = plan.verified.manifest
+        if expect_manifest_sha256 is not None and plan.verified.manifest_sha256 != expect_manifest_sha256:
+            audit(home, "install", source=zip_path.name, install_result="rejected-changed",
+                  verification_result="the pack changed after it was reviewed")
+            raise PackStoreError("the pack changed after it was reviewed; nothing was installed")
         audit_base = {
             "pack_id": m.pack_id,
             "old_version": plan.previous.version if plan.previous else None,
@@ -577,6 +614,7 @@ def rollback(
     trusted: dict[str, TrustedKey] | None = None,
     today: date | None = None,
 ) -> PackDiff:
+    _check_pack_id(pack_id)
     home = home or skos_home()
     trusted_keys = TRUSTED_KEYS if trusted is None else trusted
     with _locked(home):
@@ -603,7 +641,7 @@ def rollback(
                     "from its ZIP"
                 )
             baseline = _baseline(home, pack_id, current, trusted=trusted, today=today)
-            diff = diff_rules(baseline.rules, verified.catalogue.rules)
+            diff = _diff_against(baseline, verified)
             needs = _needs_approval(diff, verified, baseline)
             if needs and not approve_sensitive:
                 raise PackStoreError(
@@ -637,6 +675,7 @@ def rollback(
 
 def remove(pack_id: str, *, home: Path | None = None) -> None:
     """Deactivate a pack. Extracted versions and archives are kept (history)."""
+    _check_pack_id(pack_id)
     home = home or skos_home()
     with _locked(home):
         state = load_state(home)

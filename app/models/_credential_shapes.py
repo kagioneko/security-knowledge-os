@@ -156,6 +156,15 @@ CREDENTIAL_SHAPE_PATTERNS: dict[str, re.Pattern[str]] = {
 }
 
 
+def reject_blank(value: str) -> str:
+    """An identifier-shaped field (destination, source, approval action) must
+    say something: "" or whitespace only would otherwise count as "specified"
+    and pull UNKNOWN to PASS (Antigravity ADV-03)."""
+    if not value.strip():
+        raise ValueError("must not be empty or whitespace only")
+    return value
+
+
 def reject_credential_shapes(value: str) -> str:
     for pattern in CREDENTIAL_SHAPE_PATTERNS.values():
         if pattern.search(value):
