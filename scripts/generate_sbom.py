@@ -300,7 +300,10 @@ def build_sbom() -> dict[str, object]:
             "component": {
                 "type": "application",
                 "name": "security-knowledge-os",
-                "version": "0.1.0",
+                # read from pyproject.toml: a hard-coded value went stale
+                # (it said 0.1.0 through v0.4.0; Codex release review 2026-11-29)
+                "version": _project_version(),
+                "purl": f"pkg:pypi/security-knowledge-os@{_project_version()}",
                 "licenses": [{"license": {"id": "Apache-2.0"}}],
             },
             "tools": [{"name": "generate_sbom.py"}],
@@ -308,6 +311,11 @@ def build_sbom() -> dict[str, object]:
         },
         "components": components,
     }
+
+
+def _project_version() -> str:
+    data = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return str(data["project"]["version"])
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -3,11 +3,12 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-28T16:00:39.752915+00:00",
+    "timestamp": "2026-11-28T16:13:37.053363+00:00",
     "component": {
       "type": "application",
       "name": "security-knowledge-os",
-      "version": "0.1.0",
+      "version": "0.4.1",
+      "purl": "pkg:pypi/security-knowledge-os@0.4.1",
       "licenses": [
         {
           "license": {
