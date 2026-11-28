@@ -12,7 +12,10 @@ from app.models.knowledge import Classification, KnowledgeCategory
 from app.models.policy_outcome import PolicyDecision, PolicyOutcome, allow, stop
 from app.models.retrieval import chunk_content_hash
 
-_VALID_CLASSIFICATIONS = {c.value for c in Classification}
+# `secret` material is never indexed, so a secret row is a corrupt index, not
+# a valid one (Antigravity ADV-06); retrieval already refuses it, this makes
+# the integrity check fail closed too.
+_VALID_CLASSIFICATIONS = {c.value for c in Classification if c is not Classification.SECRET}
 _VALID_CATEGORIES = {c.value for c in KnowledgeCategory}
 
 # Codex#6 (round 8, 2026-09-12): both `knowledge_revision` and

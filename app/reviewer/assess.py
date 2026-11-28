@@ -20,7 +20,7 @@ import sqlite3
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from app.config import Settings
+from app.config import Mode, Settings
 from app.llm.base import LLMClient
 from app.models.assessment import (
     AssessmentInput,
@@ -31,7 +31,7 @@ from app.models.assessment import (
     UntrustedSafeTestProposal,
 )
 from app.models.knowledge import Classification
-from app.models.pack import GroupSummary
+from app.models.pack import GroupSummary, PackClassification
 from app.models.policy_outcome import PolicyOutcome, PolicyStop, stop
 from app.models.retrieval import RetrievedChunk
 from app.models.risk import Finding, FindingStatus
@@ -204,6 +204,13 @@ def assess(
 
     confidential_used = any(
         item.chunk.classification is Classification.CONFIDENTIAL for item in retrieved
+    ) or any(
+        # rules and mitigations from a customer-specific pack, or from an
+        # internal pack in a public-mode report, need a human before the
+        # report leaves (Antigravity ADV-06)
+        p.classification is PackClassification.CONFIDENTIAL
+        or (settings.mode is Mode.PUBLIC and p.classification is PackClassification.INTERNAL)
+        for p in catalogue.packs_applied
     )
 
     return AssessmentResult(

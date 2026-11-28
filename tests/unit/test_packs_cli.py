@@ -150,7 +150,9 @@ def test_adv05_cli_installs_the_bytes_it_showed(
     src, dist = env / "src", env / "dist"
     assert main(["pack", "build", str(src), "--out", str(dist)]) == 0
     shown = dist / "demo-2026.10.0.zip"
-    assert main(["pack", "build", str(src), "--out", str(env / "evil"), "--version", "2026.12.0"]) == 0
+    assert main(
+        ["pack", "build", str(src), "--out", str(env / "evil"), "--version", "2026.12.0"]
+    ) == 0
     evil = env / "evil" / "demo-2026.12.0.zip"
     real_plan = pack_cli.plan_install
 

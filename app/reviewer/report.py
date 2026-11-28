@@ -71,7 +71,9 @@ _BIDI_CONTROLS = frozenset("\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u20
 def _safe_line(text: str) -> str:
     out: list[str] = []
     for ch in text:
-        if unicodedata.category(ch) == "Cc" or ch in _BIDI_CONTROLS:
+        # Zl/Zp (U+2028/2029) break lines in splitlines() and some viewers;
+        # Cf covers zero-width and other format characters (Antigravity ADV-06)
+        if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") or ch in _BIDI_CONTROLS:
             out.append(f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\u{ord(ch):04x}")
         else:
             out.append(ch)

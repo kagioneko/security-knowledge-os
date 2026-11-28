@@ -204,8 +204,14 @@ def _active_target(home: Path, pack_id: str) -> Path | None:
     link = home / "active" / pack_id
     if not link.is_symlink():
         return None
-    target = (link.parent / os.readlink(link)).resolve()
-    versions = (home / "versions" / pack_id).resolve()
+    try:
+        target = (link.parent / os.readlink(link)).resolve()
+        versions = (home / "versions" / pack_id).resolve()
+    # a symlink loop raises RuntimeError (Antigravity ADV-06)
+    except (RuntimeError, OSError) as exc:
+        raise PackStoreError(
+            f"active/{pack_id} cannot be resolved ({type(exc).__name__})"
+        ) from None
     if target.parent != versions:
         raise PackStoreError(f"active/{pack_id} points outside versions/{pack_id}")
     return target
@@ -502,14 +508,18 @@ def install(
                   install_result="rejected")
             raise
         m = plan.verified.manifest
-        if expect_manifest_sha256 is not None and plan.verified.manifest_sha256 != expect_manifest_sha256:
+        if (
+            expect_manifest_sha256 is not None
+            and plan.verified.manifest_sha256 != expect_manifest_sha256
+        ):
             audit(home, "install", source=zip_path.name, install_result="rejected-changed",
                   verification_result="the pack changed after it was reviewed")
             raise PackStoreError("the pack changed after it was reviewed; nothing was installed")
         if expect_previous_sha256 is not None:
             now_previous = plan.previous.manifest_sha256 if plan.previous else ""
             if now_previous != expect_previous_sha256:
-                audit(home, "install", source=zip_path.name, install_result="rejected-baseline-changed",
+                audit(home, "install", source=zip_path.name,
+                      install_result="rejected-baseline-changed",
                       verification_result="the active version changed after the diff was shown")
                 raise PackStoreError(
                     "the active version changed after the diff was shown; review again"
@@ -589,9 +599,10 @@ def install(
             raise
         shutil.rmtree(staging, ignore_errors=True)
 
-        archive = _mkdir(home / "packs" / m.classification.value) / f"{m.pack_id}-{m.version}.zip"
-        if not archive.exists():
-            _atomic_write(archive, plan.archive)
+        kept = _mkdir(home / "packs" / m.classification.value)
+        archive_path = kept / f"{m.pack_id}-{m.version}.zip"
+        if not archive_path.exists():
+            _atomic_write(archive_path, plan.archive)
 
         old_state = state.model_copy(deep=True)
         history = list(plan.previous.history) if plan.previous else []

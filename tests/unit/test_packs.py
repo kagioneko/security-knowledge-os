@@ -1136,7 +1136,9 @@ def test_issue_license_does_not_write_through_a_symlink(
 # --- Antigravity adversarial audit 2026-11-28 (ADV-03 / ADV-04 / ADV-05) -----
 
 
-@pytest.mark.parametrize("pack_id", ["../../outside-link", "/tmp/any-link", "Demo", "a", "demo/../x"])
+@pytest.mark.parametrize(
+    "pack_id", ["../../outside-link", "/tmp/any-link", "Demo", "a", "demo/../x"]
+)
 def test_adv04_remove_and_rollback_reject_path_like_pack_ids(
     tmp_path: Path, home: Path, catalogue: RuleCatalogue, trusted: dict[str, TrustedKey],
     pack_id: str,
@@ -1168,7 +1170,9 @@ def test_adv03_blank_outbound_destination_is_rejected(dest: str) -> None:
     from app.models.answer import AnswerPatch
 
     with pytest.raises(ValidationError):
-        AssessmentInput.model_validate({"name": "x", "outbound": {"enabled": True, "destinations": [dest]}})
+        AssessmentInput.model_validate(
+            {"name": "x", "outbound": {"enabled": True, "destinations": [dest]}}
+        )
     with pytest.raises(ValidationError):
         AnswerPatch.model_validate({"outbound_destinations": [dest]})
 
@@ -1256,8 +1260,81 @@ def test_adv05_rollback_that_drops_a_group_needs_approval(
     catalogue: RuleCatalogue,
 ) -> None:
     _install(_zip(tmp_path / "v1", key, manifest=_manifest(report_groups={})), catalogue, trusted)
-    _install(_zip(tmp_path / "v2", key, manifest=_manifest(version="2026.11.0")), catalogue, trusted)
+    v2 = _zip(tmp_path / "v2", key, manifest=_manifest(version="2026.11.0"))
+    _install(v2, catalogue, trusted)
     with pytest.raises(PackStoreError, match="report group exposure: removed"):
         rollback("demo", "2026.10.0", catalogue, trusted=trusted, today=TODAY)
     rollback("demo", "2026.10.0", catalogue, trusted=trusted, today=TODAY, approve_sensitive=True)
     assert load_state(home).packs["demo"].version == "2026.10.0"
+
+
+# --- Antigravity adversarial audit 2026-11-28 (ADV-06, LOW) --------------------
+
+
+def test_adv06_symlink_loop_in_active_fails_closed(
+    tmp_path: Path, home: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue,
+) -> None:
+    from app.packs.store import verify_active
+
+    _install(_zip(tmp_path, key), catalogue, trusted)
+    link = home / "active" / "demo"
+    link.unlink()
+    link.symlink_to(link)  # self-referential loop
+    [active] = verify_active(home, trusted=trusted, today=TODAY)
+    assert active.verified is None and active.problem is not None
+
+
+@pytest.mark.parametrize(("classification", "mode", "flagged"), [
+    ("confidential", Mode.PRIVATE, True),
+    ("internal", Mode.PUBLIC, True),
+    ("internal", Mode.PRIVATE, False),
+    ("public", Mode.PUBLIC, False),
+])
+def test_adv06_confidential_or_internal_pack_needs_human_review(
+    tmp_path: Path, key: Ed25519PrivateKey, trusted: dict[str, TrustedKey],
+    catalogue: RuleCatalogue, monkeypatch: pytest.MonkeyPatch,
+    classification: str, mode: Mode, flagged: bool,
+) -> None:
+    """A customer-specific pack (or an internal one in a public-mode report)
+    counts as confidential material for the human-review gate."""
+    import app.reviewer.assess as assess_mod
+
+    seen: list[bool] = []
+    real = assess_mod.requires_human_review
+
+    def spy(*a: Any, **k: Any) -> bool:
+        seen.append(k["confidential_knowledge_used"])
+        return real(*a, **k)
+    monkeypatch.setattr(assess_mod, "requires_human_review", spy)
+    pack = _verify(_files(_zip(tmp_path, key, manifest=_manifest(classification=classification))),
+                   trusted)
+    report = build_report(
+        _input(transport="stdio", auth_required=True, launch_command="npx demo@1.0.0"),
+        apply_verified(catalogue, [pack]), settings=Settings(mode=mode),
+    )
+    assert report.result is not None and seen == [flagged]
+    if flagged:
+        assert report.result.human_review_required is True
+
+
+def test_adv06_duplicate_tool_names_are_rejected() -> None:
+    from pydantic import ValidationError
+
+    tools = [{"name": "send", "permissions": "write"}, {"name": "send", "permissions": "read"}]
+    with pytest.raises(ValidationError, match="tool names must be unique"):
+        AssessmentInput.model_validate({"name": "t", "tools": tools})
+
+
+def test_adv06_report_lines_escape_line_and_format_separators() -> None:
+    from app.reviewer.report import _safe_line
+
+    for ch in (" ", " ", "​", "‮"):
+        assert ch not in _safe_line(f"a{ch}b")
+
+
+def test_adv06_secret_rows_are_not_a_valid_index_classification() -> None:
+    from app.storage.integrity import _VALID_CLASSIFICATIONS
+
+    assert "secret" not in _VALID_CLASSIFICATIONS
+    assert {"public", "internal", "confidential"} <= _VALID_CLASSIFICATIONS

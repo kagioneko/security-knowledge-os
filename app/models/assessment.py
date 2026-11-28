@@ -6,7 +6,15 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 from app.models._credential_shapes import (
     reject_blank,
@@ -41,7 +49,8 @@ from app.models.risk import Finding, FindingStatus, Severity
 _Short = Annotated[
     str,
     Field(max_length=500),
-    AfterValidator(reject_blank),  # "" / "   " is not a destination, source or action (Antigravity ADV-03)
+    # "" / "   " is not a destination, source or action (Antigravity ADV-03)
+    AfterValidator(reject_blank),
     AfterValidator(reject_credential_shapes),
     AfterValidator(reject_non_identifier_shapes),
 ]
@@ -184,6 +193,16 @@ class AssessmentInput(BaseModel):
     rag: RagInput = Field(default_factory=RagInput)
     memory: MemoryInput = Field(default_factory=MemoryInput)
     tools: list[ToolInput] = Field(default_factory=list, max_length=200)
+
+    @field_validator("tools")
+    @classmethod
+    def _unique_tool_names(cls, tools: list[ToolInput]) -> list[ToolInput]:
+        # a later entry with the same name would hide an earlier, more
+        # dangerous one from attack_surface and answer patches (Antigravity ADV-06)
+        names = [t.name for t in tools]
+        if len(set(names)) != len(names):
+            raise ValueError("tool names must be unique")
+        return tools
     outbound: OutboundInput = Field(default_factory=OutboundInput)
     human_approval: dict[_Short, bool] = Field(default_factory=dict, max_length=200)
     credentials: CredentialInput = Field(default_factory=CredentialInput)

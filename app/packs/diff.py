@@ -92,7 +92,9 @@ def diff_rules(old: list[RiskRule], new: list[RiskRule]) -> PackDiff:
     return diff
 
 
-def diff_report_groups(diff: PackDiff, old: dict[str, list[str]], new: dict[str, list[str]]) -> PackDiff:
+def diff_report_groups(
+    diff: PackDiff, old: dict[str, list[str]], new: dict[str, list[str]]
+) -> PackDiff:
     """Add report-group changes to ``diff``: a removed group, or a rule taken
     out of a group, is sensitive (its failures would no longer be summarised
     there); added groups or rules are recorded as modifications."""

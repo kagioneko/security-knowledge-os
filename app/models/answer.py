@@ -102,7 +102,8 @@ _Text = Annotated[str, Field(max_length=50_000), AfterValidator(reject_credentia
 _ShortItem = Annotated[
     str,
     Field(max_length=500),
-    AfterValidator(reject_blank),  # "" / "   " is not a destination, source or action (Antigravity ADV-03)
+    # "" / "   " is not a destination, source or action (Antigravity ADV-03)
+    AfterValidator(reject_blank),
     AfterValidator(reject_credential_shapes),
     AfterValidator(reject_non_identifier_shapes),
 ]
