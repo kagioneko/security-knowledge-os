@@ -123,7 +123,20 @@ _VALUE_FLAGS = {
 }
 
 
-_HOST_NAMESPACE_FLAGS = ("--network", "--net", "--pid", "--ipc", "--uts", "--userns")
+_HOST_NAMESPACE_FLAGS = ("--network", "--net", "--pid", "--ipc", "--uts", "--userns", "--cgroupns")
+# Capabilities that break container isolation (compared without the CAP_ prefix,
+# case-insensitively; Antigravity ADV-02). Any other --cap-add is not proven
+# safe, so the container is then reported as unknown, never as sandboxed.
+_ESCAPE_CAPS = frozenset({
+    "ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "SYS_RAWIO", "SYS_BOOT", "SYS_TIME",
+    "DAC_READ_SEARCH", "DAC_OVERRIDE", "BPF", "PERFMON", "NET_ADMIN", "NET_RAW", "MKNOD",
+    "SYSLOG", "MAC_ADMIN", "MAC_OVERRIDE", "LINUX_IMMUTABLE", "SETFCAP",
+})
+# --security-opt values that only tighten isolation; anything else is unknown.
+_TIGHTENING_SECURITY_OPTS = frozenset({"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"})
+# Host paths whose mount (or exposure to a filesystem server) reaches system
+# state or credentials (Antigravity ADV-02).
+_SYSTEM_ROOTS = ("/etc", "/proc", "/sys", "/dev", "/var", "/run", "/boot", "/root")
 # docker/podman `run` options that take no value.
 _BOOL_FLAGS = {
     "-i", "-t", "-d", "-q", "--rm", "--interactive", "--tty", "--detach", "--init",
@@ -420,16 +433,27 @@ def _container(args: list[str]) -> tuple[bool | None, bool | None, list[str]]:
 
     home = str(Path.home())
     dangerous = False
+    unknown = False  # an option whose effect on isolation is not established
     mounts = False
     for flag, optval in opts:
         v = (optval or "").strip()
+        lv = v.lower()
+        cap = v.upper().removeprefix("CAP_")
         if (
             flag == "--privileged"
-            or (flag in _HOST_NAMESPACE_FLAGS and v == "host")
-            or (flag == "--cap-add" and v.upper() in ("ALL", "SYS_ADMIN", "SYS_PTRACE"))
-            or (flag == "--security-opt" and "unconfined" in v)
+            or (flag in _HOST_NAMESPACE_FLAGS and lv == "host")
+            or (flag == "--cap-add" and cap in _ESCAPE_CAPS)
+            or (flag == "--security-opt" and ("unconfined" in lv or lv.replace(":", "=") == "label=disable"))
         ):
             dangerous = True
+        elif (
+            flag == "--cap-add"                              # not proven harmless
+            or (flag in _HOST_NAMESPACE_FLAGS and lv.startswith("container:"))  # shares another container
+            or (flag == "--security-opt" and lv not in _TIGHTENING_SECURITY_OPTS)
+            or (flag == "--runtime" and lv not in ("runc", "crun"))
+            or flag in ("--group-add", "--userns")
+        ):
+            unknown = True
         elif flag in ("-v", "--volume", "--mount", "--device", "--volumes-from"):
             mounts = True
             src = v.split(":", 1)[0] if flag != "--mount" else ""
@@ -437,16 +461,31 @@ def _container(args: list[str]) -> tuple[bool | None, bool | None, list[str]]:
                 for part in v.split(","):
                     if part.startswith(("source=", "src=")):
                         src = part.split("=", 1)[1]
-            norm = posixpath.normpath(src) if src.startswith("/") else src
-            if norm in ("/", home, "/home", "/Users", "/root") or "docker.sock" in norm:
+            # collapse a leading "//" first, as _fs_scope does (Antigravity ADV-02)
+            norm = posixpath.normpath(re.sub(r"^/+", "/", src)) if src.startswith("/") else src
+            if (
+                norm in ("/", home, "/home", "/Users")
+                or "docker.sock" in norm
+                or _sensitive_host_path(norm, home)
+            ):
                 dangerous = True
     if dangerous:
         sandboxed: bool | None = False
-    elif mounts:
-        sandboxed = None  # isolation depends on what is mounted
+    elif mounts or unknown:
+        sandboxed = None  # isolation depends on what is mounted / on options not analysed
     else:
         sandboxed = True
     return sandboxed, pinned, []
+
+
+def _sensitive_host_path(norm: str, home: str) -> bool:
+    """A host path that holds system state or credentials: a system root
+    (/etc, /proc, /var, /root, ...) or anything in it, or a dot-directory or
+    dot-file directly in a home directory (~/.ssh, ~/.aws, ~/.config, ...)."""
+    if any(norm == r or norm.startswith(r + "/") for r in _SYSTEM_ROOTS):
+        return True
+    homes = [home] + [m.group(0) for m in [re.match(r"/(home|Users)/[^/]+", norm)] if m]
+    return any(norm.startswith(h + "/.") for h in homes)
 
 
 def _fs_scope(paths: list[str]) -> str | None:
@@ -467,13 +506,17 @@ def _fs_scope(paths: list[str]) -> str | None:
         # normpath keeps a leading "//" (POSIX leaves it implementation-defined);
         # on Linux it is "/" (Codex re-review F10).
         norm = posixpath.normpath(re.sub(r"^/+", "/", p))
-        if norm == "/":
-            scopes.append("root")
+        if norm == "/" or (
+            any(norm == r or norm.startswith(r + "/") for r in _SYSTEM_ROOTS)
+            and not (norm == "/root" or norm.startswith("/root/"))
+        ):
+            scopes.append("root")  # system state (/etc, /proc, /var, ...) (Antigravity ADV-02)
         elif (
             norm == home
             or home.startswith(norm + "/")  # an ancestor of the home dir
             or re.fullmatch(r"/(home|Users)/[^/]+", norm)
-            or norm == "/root"
+            or norm == "/root" or norm.startswith("/root/")
+            or _sensitive_host_path(norm, home)  # ~/.ssh, ~/.aws, ~/.config, ...
         ):
             scopes.append("home")
         else:
@@ -578,7 +621,15 @@ def scan_server(label: str, cfg: object, taken: set[str], *, server: str | None 
                                 "ingests_untrusted_content"):
                         facts[key] = getattr(profile, key)
                     positional = [a for a in rest if not a.startswith("-")]
-                    facts["fs_scope"] = _fs_scope(positional) if profile.touches_fs else "none"
+                    if not profile.touches_fs:
+                        facts["fs_scope"] = "none"
+                    elif any(a.startswith("-") for a in rest):
+                        # an option (e.g. --repository=/) can point the server
+                        # elsewhere than the positional paths (Antigravity ADV-02)
+                        facts["fs_scope"] = None
+                        notes.append("server options present: filesystem scope not analysed")
+                    else:
+                        facts["fs_scope"] = _fs_scope(positional)
         literal, mentioned = _args_carry_secret(args)
         secret_seen = secret_seen or literal
         token_seen = token_seen or mentioned
@@ -669,6 +720,19 @@ def scan_config(path: Path) -> list[ServerScan]:
     ]
 
 
+def comment_text(value: object) -> str:
+    """Text safe to place on one YAML comment line: line breaks, other control
+    characters and Unicode format characters (bidi overrides, zero-width, ...)
+    become "?" so attacker-chosen text (a config file name, a server name in a
+    note) can never end the comment and add live YAML (Antigravity ADV-01)."""
+    import unicodedata
+
+    return "".join(
+        "?" if unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn") else ch
+        for ch in str(value)
+    )
+
+
 def assessment_yaml(scan: ServerScan, source_name: str) -> str:
     import yaml
 
@@ -678,8 +742,8 @@ def assessment_yaml(scan: ServerScan, source_name: str) -> str:
         allow_unicode=True,
     )
     header = [
-        f"# generated by `skos scan mcp` from {source_name} (server: {scan.name})",
+        f"# generated by `skos scan mcp` from {comment_text(source_name)} (server: {comment_text(scan.name)})",
         "# null = not visible in the config. Answer what you can, then `skos assess` this file.",
     ]
-    header += [f"# note: {n}" for n in scan.notes]
+    header += [f"# note: {comment_text(n)}" for n in scan.notes]
     return "\n".join(header) + "\n" + body
