@@ -49,7 +49,7 @@ cyclonedx-python-lib==11.12.0
 defusedxml==0.7.1
 docstring_parser==0.18.0
 fastapi==0.141.1
-filelock==3.32.6
+filelock==4.2.1
 h11==0.16.0
 hatchling==1.32.0
 httpcore==1.0.9
@@ -63,7 +63,7 @@ librt==0.15.0
 license-expression==30.4.4
 markdown-it-py==4.2.0
 mdurl==0.1.2
-msgpack==1.2.2
+msgpack==1.2.3
 mypy==2.3.1
 mypy_extensions==1.1.0
 packageurl-python==0.17.6
