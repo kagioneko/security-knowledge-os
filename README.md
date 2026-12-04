@@ -12,13 +12,17 @@ skos assess your-agent.yaml   # deterministic, offline by default; bundled rules
 > **Language note / 言語について**: This repository (code, docs, commit history) is
 > **English-first by design** — it is written to be consumed by AI coding agents and
 > cites international standards (OWASP, MITRE ATLAS, NIST) directly. The section
-> below is a short Japanese summary for human reviewers; everything else in this repo
-> stays English-only.
+> below is a short Japanese summary for human reviewers. The one exception is the
+> workplace guide, which also has a Japanese translation
+> ([docs/ja/getting-started-at-work.ja.md](docs/ja/getting-started-at-work.ja.md));
+> the English version stays authoritative. Everything else stays English-only.
 >
 > 本リポジトリ（コード・docs・コミット履歴）は**英語がベース**です。AIコーディング
 > エージェントに読ませる一次資料として書かれており、OWASP・MITRE ATLAS・NISTなどの
-> 国際標準をそのまま引用しています。下の日本語要約は人間のレビュー用の窓口で、それ以外
-> の部分（docs配下含む）は今後も英語のままにする方針です。
+> 国際標準をそのまま引用しています。下の日本語要約は人間のレビュー用の窓口です。例外として、
+> 会社で使いはじめるための手順書だけは日本語訳があります
+> （[docs/ja/getting-started-at-work.ja.md](docs/ja/getting-started-at-work.ja.md)、正本は英語版）。
+> それ以外の部分（docs配下含む）は今後も英語のままにする方針です。
 
 <details>
 <summary>🇯🇵 日本語要約（クリックで開く）</summary>
@@ -323,6 +327,7 @@ See `.env.example`.
 
 ## Documentation
 
+- `docs/getting-started-at-work.md` — using SKOS at work: review MCP servers before rollout, then in CI ([日本語版](docs/ja/getting-started-at-work.ja.md))
 - `docs/architecture.md` — component overview and configurability seams
 - `docs/threat-model.md` — assets, trust boundary, threats & controls, residual risks
 - `docs/safety-boundaries.md` — decisions A1/A3/A6/A7/A8, Human Gate, §32 read-only, §33 trust boundary
